@@ -13,6 +13,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.mentick.api.domain.auth.controller.AuthController;
 import com.mentick.api.domain.auth.exception.AuthErrorCode;
 import com.mentick.api.domain.auth.service.AuthService;
+import com.mentick.api.domain.auth.service.OAuthLoginService;
 import com.mentick.api.domain.user.service.ConsentService;
 import com.mentick.api.global.config.SecurityConfig;
 import com.mentick.api.global.security.JwtConfig;
@@ -55,6 +56,7 @@ class GlobalExceptionHandlerTest {
 
     @Autowired MockMvc mockMvc;
     @MockitoBean AuthService authService;
+    @MockitoBean OAuthLoginService oauthLoginService;
     @MockitoBean ConsentService consentService;
 
     @Test
