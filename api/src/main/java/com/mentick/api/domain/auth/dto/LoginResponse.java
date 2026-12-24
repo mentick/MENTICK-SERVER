@@ -12,8 +12,7 @@ public record LoginResponse(
 ) {
 
     public static LoginResponse of(String accessToken, User user) {
-        return new LoginResponse(accessToken,
-                new UserInfo(String.valueOf(user.getId()), user.getName(), user.getEmail(), user.getProvider()));
+        return new LoginResponse(accessToken, UserInfo.from(user));
     }
 
     public record UserInfo(
@@ -30,5 +29,10 @@ public record LoginResponse(
             @Schema(description = "가입 방식", example = "EMAIL")
             AuthProviderType provider
     ) {
+
+        static UserInfo from(User user) {
+            return new UserInfo(
+                    String.valueOf(user.getId()), user.getName(), user.getEmail(), user.getProvider());
+        }
     }
 }

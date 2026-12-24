@@ -14,11 +14,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.mentick.api.domain.auth.controller.AuthController;
 import com.mentick.api.domain.auth.service.AuthService;
+import com.mentick.api.domain.auth.service.OAuthLoginService;
 import com.mentick.api.domain.user.service.ConsentService;
 import com.mentick.api.global.config.SecurityConfig;
 import com.mentick.api.global.security.JwtConfig;
 import com.mentick.api.global.security.JwtProvider;
 import com.mentick.api.global.security.SecurityErrorHandler;
+import com.mentick.common.port.AuthProvider;
 import com.mentick.storage.user.AuthProviderType;
 import com.mentick.storage.user.ConsentType;
 import com.mentick.storage.user.User;
@@ -58,7 +60,7 @@ import org.springframework.web.bind.annotation.RestController;
 @WebMvcTest(AuthController.class)
 @ActiveProfiles("local")
 @Import({SecurityConfig.class, JwtConfig.class, JwtProvider.class, SecurityErrorHandler.class, AuthService.class,
-        ConsentService.class, AuthControllerTest.ProtectedController.class})
+        OAuthLoginService.class, ConsentService.class, AuthControllerTest.ProtectedController.class})
 class AuthControllerTest {
 
     private static final String CONSENTS = """
@@ -73,6 +75,7 @@ class AuthControllerTest {
     @Autowired JwtEncoder jwtEncoder;
     @Autowired JwtDecoder jwtDecoder;
     @Autowired JwtProvider jwtProvider;
+    @MockitoBean AuthProvider authProvider;
     @MockitoBean UserRepository userRepository;
     @MockitoBean UserConsentRepository userConsentRepository;
 
