@@ -6,6 +6,7 @@ import com.mentick.common.exception.CustomException;
 import com.mentick.common.exception.ErrorCode;
 import com.mentick.common.response.ApiResponse;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -16,10 +17,10 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 public class GlobalExceptionHandler {
 
     @ExceptionHandler(CustomException.class)
-    public ResponseEntity<ApiResponse<Void>> handleCustomException(CustomException e) {
+    public ResponseEntity<ApiResponse<Object>> handleCustomException(CustomException e) {
         ErrorCode errorCode = e.getErrorCode();
         return ResponseEntity.status(errorCode.status())
-                .body(ApiResponse.fail(errorCode, e.getMessage()));
+                .body(ApiResponse.fail(errorCode, e.getMessage(), e.getData()));
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
@@ -30,6 +31,12 @@ public class GlobalExceptionHandler {
                 : CommonErrorCode.INVALID_REQUEST.message();
         return ResponseEntity.status(CommonErrorCode.INVALID_REQUEST.status())
                 .body(ApiResponse.fail(CommonErrorCode.INVALID_REQUEST, message));
+    }
+
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<ApiResponse<Void>> handleNotReadable(HttpMessageNotReadableException e) {
+        return ResponseEntity.status(CommonErrorCode.INVALID_REQUEST.status())
+                .body(ApiResponse.fail(CommonErrorCode.INVALID_REQUEST));
     }
 
     @ExceptionHandler(Exception.class)
