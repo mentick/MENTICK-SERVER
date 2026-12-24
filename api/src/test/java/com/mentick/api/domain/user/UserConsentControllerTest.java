@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -34,10 +35,13 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RestController;
 
 @WebMvcTest(UserConsentController.class)
 @ActiveProfiles("local")
-@Import({SecurityConfig.class, JwtConfig.class, JwtProvider.class, SecurityErrorHandler.class, ConsentService.class})
+@Import({SecurityConfig.class, JwtConfig.class, JwtProvider.class, SecurityErrorHandler.class, ConsentService.class,
+        UserConsentControllerTest.OtherController.class})
 class UserConsentControllerTest {
 
     private static final String PATH = "/api/v1/users/me/consents";
@@ -48,6 +52,15 @@ class UserConsentControllerTest {
     @Autowired JwtProvider jwtProvider;
     @MockitoBean UserRepository userRepository;
     @MockitoBean UserConsentRepository userConsentRepository;
+
+    @RestController
+    static class OtherController {
+
+        @GetMapping("/api/v1/other")
+        String other() {
+            return "ok";
+        }
+    }
 
     @Test
     @DisplayName("필수 동의 3개를 저장하면 consentRequired가 false")
@@ -95,6 +108,19 @@ class UserConsentControllerTest {
         mockMvc.perform(post(PATH).contentType(MediaType.APPLICATION_JSON).content(BODY))
                 .andExpect(status().isUnauthorized());
         send(BODY).andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
+    }
+
+    @Test
+    @DisplayName("동의 전에는 다른 API가 403 CONSENT_REQUIRED, 동의하면 같은 토큰으로 쓸 수 있다")
+    void blockUntilConsent() throws Exception {
+        String token = "Bearer " + jwtProvider.createAccessToken(7L);
+        given(userConsentRepository.findAgreedTypes(7L, "2026-12")).willReturn(Set.of(ConsentType.TERMS));
+        mockMvc.perform(get("/api/v1/other").header("Authorization", token))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("CONSENT_REQUIRED"));
+
+        given(userConsentRepository.findAgreedTypes(7L, "2026-12")).willReturn(Set.of(ConsentType.values()));
+        mockMvc.perform(get("/api/v1/other").header("Authorization", token)).andExpect(status().isOk());
     }
 
     private void givenUser() {

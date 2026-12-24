@@ -13,6 +13,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.mentick.api.domain.auth.controller.AuthController;
 import com.mentick.api.domain.auth.exception.AuthErrorCode;
 import com.mentick.api.domain.auth.service.AuthService;
+import com.mentick.api.domain.user.service.ConsentService;
 import com.mentick.api.global.config.SecurityConfig;
 import com.mentick.api.global.security.JwtConfig;
 import com.mentick.api.global.security.SecurityErrorHandler;
@@ -54,6 +55,7 @@ class GlobalExceptionHandlerTest {
 
     @Autowired MockMvc mockMvc;
     @MockitoBean AuthService authService;
+    @MockitoBean ConsentService consentService;
 
     @Test
     @DisplayName("없는 주소는 404")
