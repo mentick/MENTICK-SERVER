@@ -20,7 +20,9 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import lombok.RequiredArgsConstructor;
+import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -33,6 +35,9 @@ public class AuthService {
 
     // 약관을 개정하면 함께 바꾼다.
     private static final String CURRENT_TERMS_VERSION = "2026-12";
+
+    // 이메일 가입은 이메일을 provider_subject에도 저장해서 둘 중 어느 제약에 먼저 걸려도 이메일 중복이다.
+    private static final Set<String> EMAIL_UNIQUE_CONSTRAINTS = Set.of("uk_users_email", "uk_users_provider_subject");
 
     private final UserRepository userRepository;
     private final UserConsentRepository userConsentRepository;
@@ -73,8 +78,17 @@ public class AuthService {
                     User.createWithEmail(email, passwordEncoder.encode(password), name));
         } catch (DataIntegrityViolationException e) {
             // 같은 이메일로 동시에 가입하면 조회를 둘 다 통과하므로 DB 유니크 제약으로 한 번 더 막는다.
-            throw emailAlreadyExists(AuthProviderType.EMAIL);
+            if (isEmailDuplicated(e)) {
+                throw emailAlreadyExists(AuthProviderType.EMAIL);
+            }
+            throw e;
         }
+    }
+
+    private static boolean isEmailDuplicated(DataIntegrityViolationException e) {
+        return e.getCause() instanceof ConstraintViolationException cause
+                && cause.getConstraintName() != null
+                && EMAIL_UNIQUE_CONSTRAINTS.contains(cause.getConstraintName());
     }
 
     // 어떤 방식으로 가입한 이메일인지 클라이언트가 안내할 수 있게 provider를 함께 응답한다.
@@ -93,7 +107,11 @@ public class AuthService {
     private static Map<ConsentType, String> requireAllConsents(List<ConsentRequest> requests) {
         Map<ConsentType, String> consents = new EnumMap<>(ConsentType.class);
         if (requests != null) {
-            requests.forEach(consent -> consents.put(consent.kind(), consent.version()));
+            for (ConsentRequest consent : requests) {
+                if (consents.putIfAbsent(consent.kind(), consent.version()) != null) {
+                    throw new CustomException(CommonErrorCode.INVALID_REQUEST, "중복된 약관 동의 항목이 있습니다.");
+                }
+            }
         }
         if (consents.size() != ConsentType.values().length) {
             throw new CustomException(AuthErrorCode.CONSENT_REQUIRED);
