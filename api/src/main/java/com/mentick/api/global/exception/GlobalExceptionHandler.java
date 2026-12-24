@@ -5,44 +5,80 @@ import com.mentick.common.exception.CommonErrorCode;
 import com.mentick.common.exception.CustomException;
 import com.mentick.common.exception.ErrorCode;
 import com.mentick.common.response.ApiResponse;
+import java.util.Arrays;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
-import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.context.request.WebRequest;
+import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 
+// 로그에는 에러 코드와 예외 종류만 남긴다. 예외 메시지에는 이메일 같은 입력값이 들어 있을 수 있다.
 @Slf4j
 @RestControllerAdvice
-public class GlobalExceptionHandler {
+public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 
     @ExceptionHandler(CustomException.class)
     public ResponseEntity<ApiResponse<Object>> handleCustomException(CustomException e) {
         ErrorCode errorCode = e.getErrorCode();
-        return ResponseEntity.status(errorCode.status())
-                .body(ApiResponse.fail(errorCode, e.getMessage(), e.getData()));
+        log.warn("CustomException: status={}, code={}", errorCode.status(), errorCode.code());
+        return json(errorCode, new HttpHeaders(), ApiResponse.fail(errorCode, e.getMessage(), e.getData()));
     }
 
-    @ExceptionHandler(MethodArgumentNotValidException.class)
-    public ResponseEntity<ApiResponse<Void>> handleValidation(MethodArgumentNotValidException e) {
+    @ExceptionHandler(Exception.class)
+    public ResponseEntity<ApiResponse<Void>> handleUnexpectedException(Exception e) {
+        log.error("Unhandled exception", e);
+        CommonErrorCode errorCode = CommonErrorCode.INTERNAL_SERVER_ERROR;
+        return json(errorCode, new HttpHeaders(), ApiResponse.fail(errorCode));
+    }
+
+    // 입력값 검증 실패는 어떤 필드가 틀렸는지 알려준다.
+    @Override
+    protected ResponseEntity<Object> handleMethodArgumentNotValid(
+            MethodArgumentNotValidException e, HttpHeaders headers, HttpStatusCode status, WebRequest request) {
         FieldError fieldError = e.getBindingResult().getFieldError();
         String message = fieldError != null
                 ? fieldError.getField() + ": " + fieldError.getDefaultMessage()
                 : CommonErrorCode.INVALID_REQUEST.message();
-        return ResponseEntity.status(CommonErrorCode.INVALID_REQUEST.status())
-                .body(ApiResponse.fail(CommonErrorCode.INVALID_REQUEST, message));
+        return handleExceptionInternal(
+                e, ApiResponse.fail(CommonErrorCode.INVALID_REQUEST, message), headers, status, request);
     }
 
-    @ExceptionHandler(HttpMessageNotReadableException.class)
-    public ResponseEntity<ApiResponse<Void>> handleNotReadable(HttpMessageNotReadableException e) {
-        return ResponseEntity.status(CommonErrorCode.INVALID_REQUEST.status())
-                .body(ApiResponse.fail(CommonErrorCode.INVALID_REQUEST));
+    // 스프링 MVC 예외(없는 주소, 잘못된 메서드 등)는 모두 여기를 거쳐 ApiResponse 형식으로 나간다.
+    @Override
+    protected ResponseEntity<Object> handleExceptionInternal(
+            Exception e, Object body, HttpHeaders headers, HttpStatusCode status, WebRequest request) {
+        CommonErrorCode errorCode = toErrorCode(status);
+        if (status.is5xxServerError()) {
+            log.error("Spring MVC exception: status={}", status.value(), e);
+        } else {
+            log.warn("Spring MVC exception: status={}, code={}, type={}",
+                    status.value(), errorCode.code(), e.getClass().getSimpleName());
+        }
+
+        // 스프링이 만든 기본 본문은 영어 예외 메시지를 담고 있어 쓰지 않는다.
+        Object response = body instanceof ApiResponse<?> ? body : ApiResponse.fail(errorCode);
+        return json(errorCode, headers, response);
     }
 
-    @ExceptionHandler(Exception.class)
-    public ResponseEntity<ApiResponse<Void>> handleException(Exception e) {
-        log.error("Unhandled exception", e);
-        return ResponseEntity.status(CommonErrorCode.INTERNAL_SERVER_ERROR.status())
-                .body(ApiResponse.fail(CommonErrorCode.INTERNAL_SERVER_ERROR));
+    // 클라이언트가 Accept로 다른 형식을 요청해도 에러는 항상 JSON으로 응답한다.
+    private static <T> ResponseEntity<T> json(ErrorCode errorCode, HttpHeaders headers, T body) {
+        return ResponseEntity.status(errorCode.status())
+                .headers(headers)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(body);
+    }
+
+    private static CommonErrorCode toErrorCode(HttpStatusCode status) {
+        return Arrays.stream(CommonErrorCode.values())
+                .filter(errorCode -> errorCode.status() == status.value())
+                .findFirst()
+                .orElse(status.is5xxServerError()
+                        ? CommonErrorCode.INTERNAL_SERVER_ERROR
+                        : CommonErrorCode.INVALID_REQUEST);
     }
 }

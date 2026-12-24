@@ -190,10 +190,9 @@ class AuthControllerTest {
                     .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
         }
 
-        int status = mockMvc.perform(get("/api/v1/none")
+        mockMvc.perform(get("/api/v1/none")
                         .header("Authorization", "Bearer " + jwtProvider.createAccessToken(1L)))
-                .andReturn().getResponse().getStatus();
-        assertThat(status).isNotIn(401, 403);
+                .andExpect(status().isNotFound());
     }
 
     @Test
