@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -17,24 +18,33 @@ import com.mentick.api.global.security.JwtConfig;
 import com.mentick.api.global.security.SecurityErrorHandler;
 import com.mentick.common.exception.CommonErrorCode;
 import com.mentick.common.exception.CustomException;
+import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.TestComponent;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 
 @WebMvcTest(AuthController.class)
 @ActiveProfiles("local")
-@Import({SecurityConfig.class, JwtConfig.class, SecurityErrorHandler.class})
+@Import({SecurityConfig.class, JwtConfig.class, SecurityErrorHandler.class,
+        GlobalExceptionHandlerTest.FailingController.class})
 @ExtendWith(OutputCaptureExtension.class)
 class GlobalExceptionHandlerTest {
 
@@ -112,6 +122,26 @@ class GlobalExceptionHandlerTest {
         assertThat(output).contains("ERROR").contains("Unhandled exception").contains("boom");
     }
 
+    @Test
+    @DisplayName("CommonErrorCode에 없는 상태 코드도 원래 상태 그대로 응답한다")
+    void unmappedStatus() throws Exception {
+        for (int status : new int[]{429, 504}) {
+            mockMvc.perform(get("/api/v1/auth/test/status/" + status))
+                    .andExpect(status().is(status))
+                    .andExpect(jsonPath("$.status").value(status));
+        }
+    }
+
+    @Test
+    @DisplayName("이미 응답을 보내기 시작했으면 에러 본문을 덧붙이지 않는다")
+    void committedResponse() throws Exception {
+        for (String type : new String[]{"spring", "custom", "unexpected"}) {
+            mockMvc.perform(get("/api/v1/auth/test/committed/" + type))
+                    .andExpect(status().isOk())
+                    .andExpect(content().string("sent"));
+        }
+    }
+
     private ResultActions login() throws Exception {
         return mockMvc.perform(post(LOGIN).contentType(MediaType.APPLICATION_JSON).content(LOGIN_BODY));
     }
@@ -120,9 +150,31 @@ class GlobalExceptionHandlerTest {
             throws Exception {
         return mockMvc.perform(request)
                 .andExpect(status().is(expected.status()))
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
                 .andExpect(jsonPath("$.status").value(expected.status()))
                 .andExpect(jsonPath("$.code").value(expected.code()))
                 .andExpect(jsonPath("$.message").value(expected.message()))
                 .andExpect(jsonPath("$.data").isEmpty());
+    }
+
+    @TestComponent
+    @RestController
+    static class FailingController {
+
+        @GetMapping("/api/v1/auth/test/status/{status}")
+        void status(@PathVariable int status) {
+            throw new ResponseStatusException(HttpStatusCode.valueOf(status));
+        }
+
+        @GetMapping("/api/v1/auth/test/committed/{type}")
+        void committed(@PathVariable String type, HttpServletResponse response) throws IOException {
+            response.getWriter().write("sent");
+            response.flushBuffer();
+            throw switch (type) {
+                case "spring" -> new ResponseStatusException(HttpStatusCode.valueOf(500));
+                case "custom" -> new CustomException(CommonErrorCode.NOT_FOUND);
+                default -> new IllegalStateException("boom");
+            };
+        }
     }
 }
