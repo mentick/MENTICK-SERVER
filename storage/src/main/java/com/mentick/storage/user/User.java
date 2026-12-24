@@ -51,4 +51,13 @@ public class User extends BaseTimeEntity {
         user.passwordHash = passwordHash;
         return user;
     }
+
+    public static User createWithGoogle(String subject, String email, String name) {
+        User user = new User();
+        user.provider = AuthProviderType.GOOGLE;
+        user.providerSubject = subject;
+        user.email = email;
+        user.name = name;
+        return user;
+    }
 }
