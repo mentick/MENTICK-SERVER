@@ -6,6 +6,8 @@ public enum AuthErrorCode implements ErrorCode {
 
     CONSENT_REQUIRED(400, "CONSENT_REQUIRED", "필수 약관에 모두 동의해 주세요."),
     INVALID_CREDENTIALS(401, "INVALID_CREDENTIALS", "이메일 또는 비밀번호가 올바르지 않습니다."),
+    // 동의를 저장하기 전에 다른 API를 호출한 경우. 명세에서 위의 400과 같은 code를 쓴다.
+    CONSENT_NOT_COMPLETED(403, "CONSENT_REQUIRED", "필수 약관에 동의한 뒤 이용할 수 있습니다."),
     EMAIL_ALREADY_EXISTS(409, "EMAIL_ALREADY_EXISTS", "이미 가입된 이메일입니다.");
 
     private final int status;

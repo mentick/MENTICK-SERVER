@@ -14,6 +14,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.mentick.api.domain.auth.controller.AuthController;
 import com.mentick.api.domain.auth.service.AuthService;
+import com.mentick.api.domain.user.service.ConsentService;
 import com.mentick.api.global.config.SecurityConfig;
 import com.mentick.api.global.security.JwtConfig;
 import com.mentick.api.global.security.JwtProvider;
@@ -28,6 +29,7 @@ import java.sql.SQLException;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import org.hibernate.exception.ConstraintViolationException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -56,7 +58,7 @@ import org.springframework.web.bind.annotation.RestController;
 @WebMvcTest(AuthController.class)
 @ActiveProfiles("local")
 @Import({SecurityConfig.class, JwtConfig.class, JwtProvider.class, SecurityErrorHandler.class, AuthService.class,
-        AuthControllerTest.ProtectedController.class})
+        ConsentService.class, AuthControllerTest.ProtectedController.class})
 class AuthControllerTest {
 
     private static final String CONSENTS = """
@@ -226,6 +228,8 @@ class AuthControllerTest {
                     .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
         }
 
+        given(userConsentRepository.findAgreedTypes(843920174635028480L, "2026-12"))
+                .willReturn(Set.of(ConsentType.values()));
         mockMvc.perform(get("/api/v1/test/me")
                         .header("Authorization", "Bearer " + jwtProvider.createAccessToken(843920174635028480L)))
                 .andExpect(status().isOk())
