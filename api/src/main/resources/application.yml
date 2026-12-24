@@ -16,6 +16,8 @@ spring:
       hibernate:
         jdbc:
           time_zone: UTC
+      # TSID를 만드는 서버 번호. 동시에 떠 있는 서버끼리 겹치면 안 된다. (api 1, realtime 2)
+      mentick.tsid.node: ${TSID_NODE:1}
   flyway:
     enabled: true
     locations: classpath:db/migration

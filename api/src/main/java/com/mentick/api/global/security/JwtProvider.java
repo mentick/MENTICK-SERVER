@@ -1,7 +1,6 @@
 package com.mentick.api.global.security;
 
 import java.time.Instant;
-import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.oauth2.jwt.JwtClaimsSet;
 import org.springframework.security.oauth2.jwt.JwtEncoder;
@@ -15,7 +14,7 @@ public class JwtProvider {
     private final JwtEncoder jwtEncoder;
     private final JwtProperties properties;
 
-    public String createAccessToken(UUID userId) {
+    public String createAccessToken(Long userId) {
         Instant now = Instant.now();
         JwtClaimsSet claims = JwtClaimsSet.builder()
                 .subject(userId.toString())

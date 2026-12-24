@@ -3,7 +3,6 @@ package com.mentick.api.domain.auth.dto;
 import com.mentick.storage.user.AuthProviderType;
 import com.mentick.storage.user.User;
 import io.swagger.v3.oas.annotations.media.Schema;
-import java.util.UUID;
 
 public record LoginResponse(
         @Schema(description = "액세스 토큰", example = "eyJhbGciOiJIUzI1NiJ9...")
@@ -14,11 +13,13 @@ public record LoginResponse(
 
     public static LoginResponse of(String accessToken, User user) {
         return new LoginResponse(accessToken,
-                new UserInfo(user.getId(), user.getName(), user.getEmail(), user.getProvider()));
+                new UserInfo(String.valueOf(user.getId()), user.getName(), user.getEmail(), user.getProvider()));
     }
 
     public record UserInfo(
-            UUID id,
+            // JavaScript 숫자는 64비트 정수를 정확히 담지 못해서 문자열로 내려준다.
+            @Schema(description = "사용자 ID", example = "843920174635028480")
+            String id,
 
             @Schema(description = "이름", example = "email")
             String name,

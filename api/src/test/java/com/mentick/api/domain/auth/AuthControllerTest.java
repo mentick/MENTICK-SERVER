@@ -25,7 +25,6 @@ import com.mentick.storage.user.UserRepository;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
-import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -68,7 +67,7 @@ class AuthControllerTest {
     @Test
     @DisplayName("회원가입하면 비밀번호를 해시로 저장하고 액세스 토큰을 발급한다")
     void signup() throws Exception {
-        UUID userId = UUID.randomUUID();
+        long userId = 843920174635028480L;
         given(userRepository.saveAndFlush(any())).willAnswer(invocation -> {
             User user = invocation.getArgument(0);
             ReflectionTestUtils.setField(user, "id", userId);
@@ -79,7 +78,7 @@ class AuthControllerTest {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.status").value(201))
                 .andExpect(jsonPath("$.code").value("SUCCESS"))
-                .andExpect(jsonPath("$.data.user.id").value(userId.toString()))
+                .andExpect(jsonPath("$.data.user.id").value(String.valueOf(userId)))
                 .andExpect(jsonPath("$.data.user.name").value("mentick"))
                 .andExpect(jsonPath("$.data.user.email").value("mentick@gmail.com"))
                 .andExpect(jsonPath("$.data.user.provider").value("EMAIL"))
@@ -95,7 +94,7 @@ class AuthControllerTest {
                 .containsExactlyInAnyOrder(ConsentType.values());
 
         String token = body.replaceAll(".*\"accessToken\":\"([^\"]+)\".*", "$1");
-        assertThat(jwtDecoder.decode(token).getSubject()).isEqualTo(userId.toString());
+        assertThat(jwtDecoder.decode(token).getSubject()).isEqualTo(String.valueOf(userId));
     }
 
     @Test
@@ -153,7 +152,7 @@ class AuthControllerTest {
     @Test
     @DisplayName("로그인하면 토큰을 발급하고, 틀린 비밀번호와 없는 이메일은 같은 401")
     void login() throws Exception {
-        givenUser(UUID.randomUUID());
+        givenUser(1L);
 
         send("/api/v1/auth/login", LOGIN_BODY)
                 .andExpect(status().isOk())
@@ -192,7 +191,7 @@ class AuthControllerTest {
         }
 
         int status = mockMvc.perform(get("/api/v1/none")
-                        .header("Authorization", "Bearer " + jwtProvider.createAccessToken(UUID.randomUUID())))
+                        .header("Authorization", "Bearer " + jwtProvider.createAccessToken(1L)))
                 .andReturn().getResponse().getStatus();
         assertThat(status).isNotIn(401, 403);
     }
@@ -200,7 +199,7 @@ class AuthControllerTest {
     @Test
     @DisplayName("만료된 토큰이 헤더에 있어도 로그인할 수 있다")
     void loginWithExpiredToken() throws Exception {
-        givenUser(UUID.randomUUID());
+        givenUser(1L);
 
         mockMvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON).content(LOGIN_BODY)
                         .header("Authorization", "Bearer " + expiredToken()))
@@ -217,7 +216,7 @@ class AuthControllerTest {
                 .formatted(email, password, passwordConfirm, consents);
     }
 
-    private void givenUser(UUID id) {
+    private void givenUser(Long id) {
         User user = User.createWithEmail("mentick@gmail.com", passwordEncoder.encode("password123"), "mentick");
         ReflectionTestUtils.setField(user, "id", id);
         given(userRepository.findByEmail("mentick@gmail.com")).willReturn(Optional.of(user));
@@ -226,7 +225,7 @@ class AuthControllerTest {
     private String expiredToken() {
         Instant now = Instant.now();
         return jwtEncoder.encode(JwtEncoderParameters.from(JwtClaimsSet.builder()
-                .subject(UUID.randomUUID().toString())
+                .subject("1")
                 .issuedAt(now.minusSeconds(7200))
                 .expiresAt(now.minusSeconds(3600))
                 .build())).getTokenValue();
