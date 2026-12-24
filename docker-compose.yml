@@ -1,0 +1,16 @@
+services:
+  postgres:
+    image: postgres:16
+    container_name: mentick-postgres
+    environment:
+      POSTGRES_DB: mentick
+      POSTGRES_USER: mentick
+      POSTGRES_PASSWORD: mentick
+      TZ: UTC
+    ports:
+      - "5432:5432"
+    volumes:
+      - mentick-postgres-data:/var/lib/postgresql/data
+
+volumes:
+  mentick-postgres-data:

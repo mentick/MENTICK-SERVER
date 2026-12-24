@@ -1,1 +1,7 @@
-rootProject.name = 'Mentick'
+rootProject.name = 'mentick-server'
+
+include 'common'
+include 'adapters'
+include 'storage'
+include 'api'
+include 'realtime'

@@ -1,0 +1,29 @@
+name: PR Review Notify
+
+on:
+  pull_request:
+    types: [opened, reopened, ready_for_review]
+
+jobs:
+  notify:
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    steps:
+      - name: Send Discord message
+        env:
+          WEBHOOK: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          MEMBERS: ${{ vars.DISCORD_MEMBERS }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+          TITLE: ${{ github.event.pull_request.title }}
+          URL: ${{ github.event.pull_request.html_url }}
+          BASE: ${{ github.event.pull_request.base.ref }}
+          HEAD: ${{ github.event.pull_request.head.ref }}
+        run: |
+          IDS=$(echo "$MEMBERS" | jq -c --arg a "$AUTHOR" '[to_entries[] | select(.key != $a) | .value]')
+          MENTIONS=$(echo "$IDS" | jq -r 'map("<@\(.)>") | join(" ")')
+          jq -n --arg m "$MENTIONS" --arg t "$TITLE" --arg u "$URL" \
+                --arg a "$AUTHOR" --arg b "$BASE" --arg h "$HEAD" --argjson ids "$IDS" '{
+            content: "\($m) 새 PR이 올라왔어요. 코드 리뷰 부탁드려요!",
+            allowed_mentions: { users: $ids },
+            embeds: [{ title: $t, url: $u, description: "\($a) · \($h) → \($b)", color: 5814783 }]
+          }' | curl -sf -H "Content-Type: application/json" -d @- "$WEBHOOK"

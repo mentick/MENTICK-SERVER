@@ -1,0 +1,7 @@
+spring:
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/mentick}
+    username: ${DB_USERNAME:mentick}
+    password: ${DB_PASSWORD:mentick}
+  jpa:
+    show-sql: true
