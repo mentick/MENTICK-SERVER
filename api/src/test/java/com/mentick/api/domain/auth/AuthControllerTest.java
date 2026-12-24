@@ -3,10 +3,12 @@ package com.mentick.api.domain.auth;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -22,18 +24,23 @@ import com.mentick.storage.user.User;
 import com.mentick.storage.user.UserConsent;
 import com.mentick.storage.user.UserConsentRepository;
 import com.mentick.storage.user.UserRepository;
+import java.sql.SQLException;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import org.hibernate.exception.ConstraintViolationException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.boot.test.context.TestComponent;
 import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.MediaType;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtClaimsSet;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtEncoder;
@@ -43,10 +50,13 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RestController;
 
 @WebMvcTest(AuthController.class)
 @ActiveProfiles("local")
-@Import({SecurityConfig.class, JwtConfig.class, JwtProvider.class, SecurityErrorHandler.class, AuthService.class})
+@Import({SecurityConfig.class, JwtConfig.class, JwtProvider.class, SecurityErrorHandler.class, AuthService.class,
+        AuthControllerTest.ProtectedController.class})
 class AuthControllerTest {
 
     private static final String CONSENTS = """
@@ -114,11 +124,37 @@ class AuthControllerTest {
     @Test
     @DisplayName("동시에 가입해 DB 유니크 제약에 걸려도 409")
     void signupRace() throws Exception {
-        given(userRepository.saveAndFlush(any())).willThrow(new DataIntegrityViolationException("duplicate"));
+        given(userRepository.saveAndFlush(any())).willThrow(violation("uk_users_provider_subject"));
 
         send("/api/v1/auth/signup", SIGNUP_BODY)
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("EMAIL_ALREADY_EXISTS"));
+    }
+
+    @Test
+    @DisplayName("이메일 중복이 아닌 DB 제약 위반은 409로 바꾸지 않고 500")
+    void signupOtherViolation() throws Exception {
+        for (String constraint : new String[]{"users_pkey", null}) {
+            willThrow(violation(constraint)).given(userRepository).saveAndFlush(any());
+
+            send("/api/v1/auth/signup", SIGNUP_BODY)
+                    .andExpect(status().isInternalServerError())
+                    .andExpect(jsonPath("$.code").value("INTERNAL_SERVER_ERROR"));
+        }
+    }
+
+    @Test
+    @DisplayName("같은 약관을 두 번 보내면 버전 순서와 상관없이 400")
+    void signupDuplicatedConsent() throws Exception {
+        String oldTerms = "{\"kind\": \"TERMS\", \"version\": \"2025-01\"}";
+        for (String consents : new String[]{
+                CONSENTS.replaceFirst("\\[", "[" + oldTerms + ", "),
+                CONSENTS.replaceFirst("]", ", " + oldTerms + "]")}) {
+            send("/api/v1/auth/signup", signupBody("a@b.com", "password123", "password123", consents))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("INVALID_REQUEST"))
+                    .andExpect(jsonPath("$.message").value("중복된 약관 동의 항목이 있습니다."));
+        }
     }
 
     @Test
@@ -179,21 +215,21 @@ class AuthControllerTest {
     }
 
     @Test
-    @DisplayName("보호된 API: 토큰 없음, 만료, 위조는 401이고 정상 토큰은 인증을 통과한다")
+    @DisplayName("보호된 API: 토큰 없음, 만료, 위조는 401이고 정상 토큰은 사용자 ID를 읽을 수 있다")
     void protectedApi() throws Exception {
-        mockMvc.perform(get("/api/v1/none"))
+        mockMvc.perform(get("/api/v1/test/me"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
         for (String token : new String[]{expiredToken(), "not-a-jwt"}) {
-            mockMvc.perform(get("/api/v1/none").header("Authorization", "Bearer " + token))
+            mockMvc.perform(get("/api/v1/test/me").header("Authorization", "Bearer " + token))
                     .andExpect(status().isUnauthorized())
                     .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
         }
 
-        int status = mockMvc.perform(get("/api/v1/none")
-                        .header("Authorization", "Bearer " + jwtProvider.createAccessToken(1L)))
-                .andReturn().getResponse().getStatus();
-        assertThat(status).isNotIn(401, 403);
+        mockMvc.perform(get("/api/v1/test/me")
+                        .header("Authorization", "Bearer " + jwtProvider.createAccessToken(843920174635028480L)))
+                .andExpect(status().isOk())
+                .andExpect(content().string("843920174635028480"));
     }
 
     @Test
@@ -222,6 +258,11 @@ class AuthControllerTest {
         given(userRepository.findByEmail("mentick@gmail.com")).willReturn(Optional.of(user));
     }
 
+    private static DataIntegrityViolationException violation(String constraint) {
+        return new DataIntegrityViolationException("violation",
+                new ConstraintViolationException("violation", new SQLException(), constraint));
+    }
+
     private String expiredToken() {
         Instant now = Instant.now();
         return jwtEncoder.encode(JwtEncoderParameters.from(JwtClaimsSet.builder()
@@ -229,5 +270,15 @@ class AuthControllerTest {
                 .issuedAt(now.minusSeconds(7200))
                 .expiresAt(now.minusSeconds(3600))
                 .build())).getTokenValue();
+    }
+
+    @TestComponent
+    @RestController
+    static class ProtectedController {
+
+        @GetMapping("/api/v1/test/me")
+        String me(@AuthenticationPrincipal Jwt jwt) {
+            return jwt.getSubject();
+        }
     }
 }
