@@ -5,3 +5,8 @@ spring:
     password: ${DB_PASSWORD:mentick}
   jpa:
     show-sql: true
+
+mentick:
+  jwt:
+    # 로컬 전용 값입니다. dev, prod는 JWT_SECRET 환경 변수를 넣어야 실행됩니다.
+    secret: ${JWT_SECRET:bWVudGljay1sb2NhbC1vbmx5LWp3dC1zZWNyZXQta2V5LTMyYg==}

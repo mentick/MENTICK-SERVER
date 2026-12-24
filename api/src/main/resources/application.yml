@@ -3,6 +3,11 @@ spring:
     name: mentick-api
   profiles:
     active: ${SPRING_PROFILES_ACTIVE:local}
+  datasource:
+    hikari:
+      data-source-properties:
+        # 유니크 제약 위반 로그에 이메일 같은 실제 값이 찍히지 않게 한다.
+        logServerErrorDetail: false
   jpa:
     open-in-view: false
     hibernate:
@@ -23,6 +28,9 @@ springdoc:
     path: /swagger-ui
 
 mentick:
+  jwt:
+    secret: ${JWT_SECRET}
+    access-token-expiration: 30m
   adapters:
     soniox:
       enabled: false
