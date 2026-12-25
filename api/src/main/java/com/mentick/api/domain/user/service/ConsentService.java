@@ -42,7 +42,8 @@ public class ConsentService {
         if (!CURRENT_TERMS_VERSION.equals(request.termsVersion())) {
             throw new CustomException(CommonErrorCode.INVALID_REQUEST, "약관 버전이 현재 버전과 다릅니다.");
         }
-        User user = userRepository.findById(userId)
+        // 동시에 요청해도 앞 요청이 저장한 동의를 보고 중복 없이 저장하도록 회원을 잠근다.
+        User user = userRepository.findByIdForUpdate(userId)
                 .filter(found -> found.getDeletedAt() == null)
                 .orElseThrow(() -> new CustomException(CommonErrorCode.UNAUTHORIZED));
 

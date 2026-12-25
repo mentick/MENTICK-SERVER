@@ -88,13 +88,14 @@ class UserConsentControllerTest {
     @DisplayName("항목이 빠지면 CONSENT_REQUIRED, 버전이나 값이 틀리면 INVALID_REQUEST")
     void invalid() throws Exception {
         givenUser();
-        for (String consents : new String[]{"null", "[]", "[null]", "[\"TERMS\", \"PRIVACY\"]"}) {
+        for (String consents : new String[]{"null", "[]", "[\"TERMS\", \"PRIVACY\"]"}) {
             send("{\"consents\": " + consents + ", \"termsVersion\": \"2026-12\"}")
                     .andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.code").value("CONSENT_REQUIRED"));
         }
         for (String body : new String[]{
-                BODY.replace("2026-12", "2025-01"), BODY.replace("TERMS\"", "OTHER\""), "{}"}) {
+                BODY.replace("2026-12", "2025-01"), BODY.replace("TERMS\"", "OTHER\""),
+                BODY.replace("[", "[null, "), "{}"}) {
             send(body)
                     .andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
@@ -124,7 +125,7 @@ class UserConsentControllerTest {
     }
 
     private void givenUser() {
-        given(userRepository.findById(7L))
+        given(userRepository.findByIdForUpdate(7L))
                 .willReturn(Optional.of(User.createWithGoogle("google-sub", "mentick@gmail.com", "멘틱")));
     }
 
