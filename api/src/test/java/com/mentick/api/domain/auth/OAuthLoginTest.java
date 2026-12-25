@@ -1,6 +1,7 @@
 package com.mentick.api.domain.auth;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.BDDMockito.given;
@@ -12,6 +13,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.mentick.api.domain.auth.controller.AuthController;
+import com.mentick.api.domain.auth.dto.OAuthLoginRequest;
 import com.mentick.api.domain.auth.service.AuthService;
 import com.mentick.api.domain.auth.service.OAuthLoginService;
 import com.mentick.api.domain.user.service.ConsentService;
@@ -36,6 +38,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -132,7 +135,35 @@ class OAuthLoginTest {
                 .willReturn(Optional.of(existing));
         willThrow(new DataIntegrityViolationException("duplicate")).given(userRepository).saveAndFlush(any());
 
-        send(PATH, BODY).andExpect(status().isOk()).andExpect(jsonPath("$.data.user.id").value("7"));
+        send(PATH, BODY)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.isNewUser").value(false))
+                .andExpect(jsonPath("$.data.user.id").value("7"));
+    }
+
+    @Test
+    @DisplayName("이메일을 확인하기 직전에 같은 구글 계정이 가입했으면 409가 아니라 로그인한다")
+    void signupRaceBeforeEmailCheck() throws Exception {
+        User existing = googleUser();
+        given(userRepository.findByEmail("mentick@gmail.com")).willReturn(Optional.of(existing));
+
+        send(PATH, BODY)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.isNewUser").value(false))
+                .andExpect(jsonPath("$.data.user.id").value("7"));
+        verify(userRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    @DisplayName("같은 이메일을 다른 구글 계정이 쓰고 있으면 409")
+    void emailUsedByOtherGoogleUser() throws Exception {
+        User other = withId(User.createWithGoogle("other-sub", "mentick@gmail.com", "다른 회원"));
+        given(userRepository.findByEmail("mentick@gmail.com")).willReturn(Optional.of(other));
+
+        send(PATH, BODY)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("EMAIL_ALREADY_EXISTS"))
+                .andExpect(jsonPath("$.data.provider").value("GOOGLE"));
     }
 
     @Test
@@ -153,6 +184,17 @@ class OAuthLoginTest {
                 .willThrow(new CustomException(CommonErrorCode.SERVICE_UNAVAILABLE));
         send(PATH, BODY).andExpect(status().isServiceUnavailable())
                 .andExpect(jsonPath("$.code").value("SERVICE_UNAVAILABLE"));
+    }
+
+    @Test
+    @DisplayName("구글 어댑터를 끄면 SERVICE_UNAVAILABLE")
+    void googleDisabled() {
+        OAuthLoginService service = new OAuthLoginService(
+                new StaticListableBeanFactory().getBeanProvider(AuthProvider.class), userRepository, null, null);
+
+        assertThatThrownBy(() -> service.login("google", new OAuthLoginRequest("code", REDIRECT_URI)))
+                .isInstanceOfSatisfying(CustomException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(CommonErrorCode.SERVICE_UNAVAILABLE));
     }
 
     @Test
