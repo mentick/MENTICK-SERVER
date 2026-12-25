@@ -16,6 +16,7 @@ import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
+import org.springframework.util.StringUtils;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
@@ -45,6 +46,10 @@ public class GoogleAuthProvider implements AuthProvider {
 
     @Override
     public Optional<ExternalUser> authenticate(String code, String redirectUri) {
+        if (!StringUtils.hasText(properties.clientId()) || !StringUtils.hasText(properties.clientSecret())) {
+            log.error("GOOGLE_CLIENT_ID 또는 GOOGLE_CLIENT_SECRET이 비어 있습니다.");
+            throw new CustomException(CommonErrorCode.SERVICE_UNAVAILABLE);
+        }
         try {
             return fetchAccessToken(code, redirectUri).map(this::fetchUser);
         } catch (RestClientException e) {

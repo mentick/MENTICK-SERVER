@@ -112,6 +112,18 @@ class GoogleAuthProviderTest {
         assertFailsWith(CommonErrorCode.SERVICE_UNAVAILABLE);
     }
 
+    @Test
+    @DisplayName("클라이언트 ID나 시크릿이 비어 있으면 구글을 호출하지 않고 SERVICE_UNAVAILABLE")
+    void missingCredentials() {
+        String url = "http://localhost:" + google.getAddress().getPort();
+        for (String[] credentials : new String[][]{{"", "test-secret"}, {"test-client", " "}, {null, null}}) {
+            provider = new GoogleAuthProvider(new GoogleProperties(
+                    credentials[0], credentials[1], url + "/token", url + "/userinfo"));
+            assertFailsWith(CommonErrorCode.SERVICE_UNAVAILABLE);
+        }
+        assertThat(tokenRequest).isNull();
+    }
+
     private void assertFailsWith(CommonErrorCode errorCode) {
         assertThatThrownBy(() -> provider.authenticate("code", REDIRECT_URI))
                 .isInstanceOfSatisfying(CustomException.class,
