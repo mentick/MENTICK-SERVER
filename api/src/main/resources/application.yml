@@ -3,6 +3,11 @@ spring:
     name: mentick-api
   profiles:
     active: ${SPRING_PROFILES_ACTIVE:local}
+  datasource:
+    hikari:
+      data-source-properties:
+        # 유니크 제약 위반 로그에 이메일 같은 실제 값이 찍히지 않게 한다.
+        logServerErrorDetail: false
   jpa:
     open-in-view: false
     hibernate:
@@ -11,6 +16,8 @@ spring:
       hibernate:
         jdbc:
           time_zone: UTC
+      # TSID를 만드는 서버 번호. 동시에 떠 있는 서버끼리 겹치면 안 된다. (api 1, realtime 2)
+      mentick.tsid.node: ${TSID_NODE:1}
   flyway:
     enabled: true
     locations: classpath:db/migration
@@ -23,6 +30,9 @@ springdoc:
     path: /swagger-ui
 
 mentick:
+  jwt:
+    secret: ${JWT_SECRET}
+    access-token-expiration: 30m
   adapters:
     soniox:
       enabled: false

@@ -13,6 +13,10 @@ public record ApiResponse<T>(
         return new ApiResponse<>(200, "SUCCESS", "요청이 성공했습니다.", data);
     }
 
+    public static <T> ApiResponse<T> created(T data) {
+        return new ApiResponse<>(201, "SUCCESS", "요청이 성공했습니다.", data);
+    }
+
     public static ApiResponse<Void> success() {
         return success(null);
     }
@@ -23,5 +27,9 @@ public record ApiResponse<T>(
 
     public static ApiResponse<Void> fail(ErrorCode errorCode, String message) {
         return new ApiResponse<>(errorCode.status(), errorCode.code(), message, null);
+    }
+
+    public static <T> ApiResponse<T> fail(ErrorCode errorCode, String message, T data) {
+        return new ApiResponse<>(errorCode.status(), errorCode.code(), message, data);
     }
 }
