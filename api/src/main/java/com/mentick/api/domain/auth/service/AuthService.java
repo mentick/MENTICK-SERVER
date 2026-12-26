@@ -6,6 +6,7 @@ import com.mentick.api.domain.auth.dto.LoginRequest;
 import com.mentick.api.domain.auth.dto.LoginResponse;
 import com.mentick.api.domain.auth.dto.SignupRequest;
 import com.mentick.api.domain.auth.exception.AuthErrorCode;
+import com.mentick.api.domain.user.service.ConsentService;
 import com.mentick.api.global.security.JwtProvider;
 import com.mentick.common.exception.CommonErrorCode;
 import com.mentick.common.exception.CustomException;
@@ -32,9 +33,6 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class AuthService {
-
-    // 약관을 개정하면 함께 바꾼다.
-    private static final String CURRENT_TERMS_VERSION = "2026-12";
 
     // 이메일 가입은 이메일을 provider_subject에도 저장해서 둘 중 어느 제약에 먼저 걸려도 이메일 중복이다.
     private static final Set<String> EMAIL_UNIQUE_CONSTRAINTS = Set.of("uk_users_email", "uk_users_provider_subject");
@@ -116,7 +114,7 @@ public class AuthService {
         if (consents.size() != ConsentType.values().length) {
             throw new CustomException(AuthErrorCode.CONSENT_REQUIRED);
         }
-        if (!consents.values().stream().allMatch(CURRENT_TERMS_VERSION::equals)) {
+        if (!consents.values().stream().allMatch(ConsentService.CURRENT_TERMS_VERSION::equals)) {
             throw new CustomException(CommonErrorCode.INVALID_REQUEST, "약관 버전이 현재 버전과 다릅니다.");
         }
         return consents;

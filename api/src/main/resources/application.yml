@@ -47,6 +47,7 @@ mentick:
     google:
       enabled: true
       client-id: ${GOOGLE_CLIENT_ID:}
+      client-secret: ${GOOGLE_CLIENT_SECRET:}
 
 management:
   endpoints:
