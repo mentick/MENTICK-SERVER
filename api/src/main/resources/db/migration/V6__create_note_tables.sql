@@ -1,4 +1,5 @@
--- 노트, 원문, 구간 요약, 전체 요약, 할 일 뼈대
+-- 노트(녹음 포함), 원문, 구간 요약, 전체 요약, 할 일 뼈대
+-- 녹음 조각, 사용량처럼 한 사람만 쓰는 테이블은 담당자가 다음 번호로 추가한다.
 
 CREATE TABLE notes (
                        id                     BIGINT       PRIMARY KEY,
@@ -12,10 +13,16 @@ CREATE TABLE notes (
                        summary_retry_count    SMALLINT     NOT NULL DEFAULT 0,
                        duration_ms            BIGINT       NOT NULL DEFAULT 0,          -- 일시정지를 뺀 녹음 시간
                        recorded_at            TIMESTAMPTZ  NOT NULL DEFAULT now(),
+                       ended_at               TIMESTAMPTZ,
+                       end_reason             VARCHAR(30),                              -- 사용자 종료 / 시간 소진 / 연결 끊김 10분
+                       last_saved_seq         BIGINT       NOT NULL DEFAULT 0,          -- 서버가 저장을 마친 마지막 소리 조각 번호
+                       audio_key              VARCHAR(500),                             -- 합친 녹음 파일의 S3 위치
                        created_at             TIMESTAMPTZ  NOT NULL DEFAULT now(),
                        updated_at             TIMESTAMPTZ  NOT NULL DEFAULT now(),
                        CONSTRAINT ck_notes_recording_state
                            CHECK (recording_state IN ('RECORDING', 'PAUSED', 'STOPPED')),
+                       CONSTRAINT ck_notes_end_reason
+                           CHECK (end_reason IN ('USER', 'USAGE_EXHAUSTED', 'DISCONNECTED')),
                        CONSTRAINT ck_notes_transcript_status
                            CHECK (transcript_status IN ('WAITING', 'PROCESSING', 'COMPLETED', 'FAILED', 'NO_SPEECH')),
                        CONSTRAINT ck_notes_summary_status
