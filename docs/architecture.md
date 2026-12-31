@@ -10,6 +10,7 @@ flowchart TB
     subgraph Repo[MENTICK-SERVER]
         API[api · 8080<br/>REST 서버]
         RT[realtime · 8081<br/>녹음 WebSocket]
+        Core[core<br/>두 앱이 같이 쓰는 로직]
         Adapters[adapters<br/>외부 엔진 연결]
         Storage[storage<br/>엔티티 · 레포지토리]
         Common[common<br/>공통 응답 · 에러 · 인터페이스]
@@ -17,6 +18,10 @@ flowchart TB
 
     Browser -- REST · SSE --> API
     Browser -- WebSocket --> RT
+    API --> Core
+    RT --> Core
+    Core --> Storage
+    Core --> Common
     API --> Adapters
     API --> Storage
     RT --> Adapters
@@ -38,6 +43,7 @@ flowchart TB
 | `api` | REST 서버. 로그인, 노트, 받아쓰기 원문, 요약, 할 일. 녹음 종료 후 작업(전체 요약, 할 일 추출) 워커. Flyway 마이그레이션 실행 |
 | `realtime` | 녹음 WebSocket 서버. Soniox 실시간 받아쓰기 중계, 확정 문장 저장, 3분마다 누적 요약, 녹음 파일 S3 업로드 |
 | `adapters` | 외부 엔진 구현 (Soniox, OpenAI, S3, Google, PostgreSQL 작업 큐). 앱별로 `mentick.adapters.*.enabled`로 켜고 끔 |
+| `core` | 두 앱이 같이 쓰는 서비스 로직 (녹음 종료 등) |
 | `storage` | 두 앱이 같이 쓰는 JPA 엔티티·레포지토리 |
 | `common` | 공통 응답·에러, 외부 엔진 인터페이스 (`SttEngine`, `LlmClient`, `AudioStorage`, `AuthProvider`, `JobQueue`) |
 
@@ -71,6 +77,6 @@ docker compose up -d   # 로컬 PostgreSQL
 
 ## 개발 규칙
 
-- 엔티티·레포지토리는 `storage`, 컨트롤러·DTO·서비스는 `api/domain`에 만듭니다.
+- 엔티티·레포지토리는 `storage`, 컨트롤러·DTO·서비스는 `api/domain`에 만듭니다. `api`와 `realtime`이 같이 쓰는 서비스 로직만 `core`에 만듭니다.
 - 마이그레이션은 `api/src/main/resources/db/migration`에 `V2__설명.sql`처럼 번호를 이어 갑니다. 만들기 전에 번호를 팀에 공유합니다.
 - 어댑터 구현체에는 `@ConditionalOnProperty(prefix = "mentick.adapters.xxx", name = "enabled", havingValue = "true")`를 붙입니다.
