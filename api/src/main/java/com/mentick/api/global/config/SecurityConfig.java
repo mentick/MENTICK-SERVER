@@ -4,6 +4,7 @@ import com.mentick.api.global.security.SecurityErrorHandler;
 import java.time.Duration;
 import java.util.List;
 import java.util.Set;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -18,6 +19,9 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.server.resource.web.BearerTokenResolver;
 import org.springframework.security.oauth2.server.resource.web.DefaultBearerTokenResolver;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
+import org.springframework.security.web.csrf.CsrfTokenRepository;
+import org.springframework.util.StringUtils;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
@@ -64,6 +68,21 @@ public class SecurityConfig {
                         .authenticationEntryPoint(errorHandler)
                         .accessDeniedHandler(errorHandler));
         return http.build();
+    }
+
+    // 웹이 쿠키의 토큰을 읽어 헤더로 보내야 하므로 HttpOnly를 켜면 안 된다.
+    @Bean
+    public CsrfTokenRepository csrfTokenRepository(
+            WebProperties webProperties, @Value("${server.servlet.session.cookie.secure}") boolean secure) {
+        CookieCsrfTokenRepository repository = CookieCsrfTokenRepository.withHttpOnlyFalse();
+        repository.setHeaderName(CSRF_HEADER);
+        repository.setCookieCustomizer(cookie -> {
+            cookie.secure(secure).sameSite("Lax");
+            if (StringUtils.hasText(webProperties.csrfCookieDomain())) {
+                cookie.domain(webProperties.csrfCookieDomain());
+            }
+        });
+        return repository;
     }
 
     @Bean
