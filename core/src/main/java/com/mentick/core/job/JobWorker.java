@@ -7,10 +7,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
+// JobQueue 구현(pgjob 어댑터)이 꺼져 있으면 워커도 등록하지 않는다. 그렇지 않으면 JobQueue 빈이 없어 앱이 뜨지 않는다.
 @Slf4j
 @Component
+@ConditionalOnProperty(prefix = "mentick.adapters.pgjob", name = "enabled", havingValue = "true")
 public class JobWorker {
 
     private final JobQueue jobQueue;
