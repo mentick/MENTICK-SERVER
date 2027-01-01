@@ -1,6 +1,11 @@
 package com.mentick.api.domain.note;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.BDDMockito.willThrow;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -9,6 +14,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.JsonPath;
 import com.mentick.api.domain.note.controller.NoteController;
 import com.mentick.api.global.exception.GlobalExceptionHandler;
+import com.mentick.common.port.AudioStorage;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
@@ -20,6 +26,7 @@ import org.springframework.boot.testcontainers.service.connection.ServiceConnect
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -43,6 +50,7 @@ class NoteApiTest {
 
     @Autowired NoteController noteController;
     @Autowired JdbcTemplate jdbc;
+    @MockitoBean AudioStorage audioStorage;
     MockMvc mockMvc;
 
     @BeforeEach
@@ -216,6 +224,55 @@ class NoteApiTest {
     private ResultActions sendTitle(long id, String title) throws Exception {
         return send(patch(PATH + "/" + id).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"title\": \"" + title + "\"}"));
+    }
+
+    @Test
+    @DisplayName("처리 중인 노트도 원문, 요약, 할 일, 녹음 파일까지 삭제한다")
+    void deleteNote() throws Exception {
+        insertNote(10, ME, "2026-12-26T05:00:00Z");
+        insertNote(11, ME, "2026-12-26T05:00:00Z");
+        setStates(10, "STOPPED", "COMPLETED", "PROCESSING");
+        jdbc.update("UPDATE notes SET audio_key = 'audio/10.webm' WHERE id = 10");
+        jdbc.update("INSERT INTO transcript_sentences VALUES (1, 10, 1, 0, 1000, '문장')");
+        jdbc.update("INSERT INTO summary_items (id, note_id, kind, position, content) VALUES (1, 10, 'POINT', 0, '주제')");
+        jdbc.update("INSERT INTO tasks (id, note_id, content) VALUES (1, 10, '할 일')");
+
+        send(delete(PATH + "/10")).andExpect(status().isOk());
+
+        verify(audioStorage).delete("audio/10.webm");
+        assertThat(jdbc.queryForList("SELECT id FROM notes", Long.class)).containsExactly(11L);
+        for (String table : new String[]{"transcript_sentences", "summary_items", "tasks"}) {
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM " + table, Integer.class)).isZero();
+        }
+        expectNotFound(send(delete(PATH + "/10")));
+    }
+
+    @Test
+    @DisplayName("녹음 중이면 409, 다른 사람의 노트는 404이고 지우지 않는다")
+    void deleteRejected() throws Exception {
+        insertNote(10, ME, "2026-12-26T05:00:00Z");
+        insertNote(20, OTHER, "2026-12-26T05:00:00Z");
+        jdbc.update("UPDATE notes SET audio_key = 'audio.webm'");
+        for (String state : new String[]{"RECORDING", "PAUSED"}) {
+            setStates(10, state, "WAITING", "WAITING");
+            send(delete(PATH + "/10")).andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.code").value("RECORDING_IN_PROGRESS"));
+        }
+        expectNotFound(send(delete(PATH + "/20")));
+
+        verify(audioStorage, never()).delete(any());
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM notes", Integer.class)).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("녹음 파일을 지우지 못하면 노트도 남는다")
+    void deleteAudioFailed() throws Exception {
+        insertNote(10, ME, "2026-12-26T05:00:00Z");
+        jdbc.update("UPDATE notes SET audio_key = 'audio/10.webm'");
+        willThrow(new IllegalStateException("S3 오류")).given(audioStorage).delete("audio/10.webm");
+
+        send(delete(PATH + "/10")).andExpect(status().isInternalServerError());
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM notes", Integer.class)).isEqualTo(1);
     }
 
     private static void expectNotFound(ResultActions result) throws Exception {
