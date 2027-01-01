@@ -4,10 +4,12 @@ import com.mentick.api.domain.note.dto.NoteCursor;
 import com.mentick.api.domain.note.dto.NoteDetailResponse;
 import com.mentick.api.domain.note.dto.NoteListResponse;
 import com.mentick.api.domain.note.dto.NoteListResponse.NoteItem;
+import com.mentick.api.domain.note.dto.UpdateNoteTitleResponse;
 import com.mentick.api.domain.note.exception.NoteErrorCode;
 import com.mentick.common.exception.CustomException;
 import com.mentick.storage.note.Note;
 import com.mentick.storage.note.NoteRepository;
+import java.time.Instant;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Limit;
@@ -35,6 +37,15 @@ public class NoteService {
         Note note = noteRepository.findByIdAndUserId(noteId, userId)
                 .orElseThrow(() -> new CustomException(NoteErrorCode.NOTE_NOT_FOUND));
         return NoteDetailResponse.of(note, noteRepository.findHeadline(noteId).orElse(null));
+    }
+
+    @Transactional
+    public UpdateNoteTitleResponse updateTitle(Long userId, Long noteId, String title) {
+        String newTitle = title.strip();
+        if (noteRepository.updateTitle(noteId, userId, newTitle, Instant.now()) == 0) {
+            throw new CustomException(NoteErrorCode.NOTE_NOT_FOUND);
+        }
+        return new UpdateNoteTitleResponse(noteId.toString(), newTitle);
     }
 
     private List<Note> findNotes(Long userId, String cursor, Limit limit) {
