@@ -37,6 +37,10 @@ public class Note extends BaseTimeEntity {
     @Column(nullable = false, length = 100)
     private String title;
 
+    // true면 AI가 만든 제목으로 덮어쓰지 않는다.
+    @Column(nullable = false)
+    private boolean titleEdited;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
     private RecordingState recordingState;

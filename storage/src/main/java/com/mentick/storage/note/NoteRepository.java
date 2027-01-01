@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Optional;
 import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 
 public interface NoteRepository extends JpaRepository<Note, Long> {
@@ -30,4 +31,12 @@ public interface NoteRepository extends JpaRepository<Note, Long> {
             LIMIT 1
             """, nativeQuery = true)
     Optional<String> findHeadline(Long noteId);
+
+    // 녹음 서버와 워커가 같은 행의 다른 값을 동시에 바꾸므로 제목만 수정한다.
+    @Modifying
+    @Query("""
+            update Note n set n.title = :title, n.titleEdited = true, n.updatedAt = :updatedAt
+            where n.id = :id and n.user.id = :userId
+            """)
+    int updateTitle(Long id, Long userId, String title, Instant updatedAt);
 }
