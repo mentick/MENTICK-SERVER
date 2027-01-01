@@ -1,9 +1,9 @@
--- 회원별 월 사용량. 새 달에 처음 차감할 때 행을 만든다.
+-- 새 달에 처음 차감할 때 행을 만든다.
 CREATE TABLE usage_periods (
     id         BIGINT      PRIMARY KEY,
     user_id    BIGINT      NOT NULL REFERENCES users (id) ON DELETE CASCADE,
     started_at TIMESTAMPTZ NOT NULL,
-    ends_at    TIMESTAMPTZ NOT NULL,            -- 이 시각부터 다음 기간
+    ends_at    TIMESTAMPTZ NOT NULL,
     limit_ms   BIGINT      NOT NULL,            -- 한도가 바뀌어도 지난 기간은 그대로 둔다
     used_ms    BIGINT      NOT NULL DEFAULT 0,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),

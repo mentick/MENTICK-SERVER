@@ -34,7 +34,7 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
-// 행 잠금과 제약 조건을 확인해야 해서 실제 PostgreSQL에 마이그레이션을 적용해 검증한다.
+// 행 잠금과 제약 조건을 확인하려고 실제 PostgreSQL을 쓴다.
 @SpringBootTest
 @ActiveProfiles("local")
 @Testcontainers

@@ -41,12 +41,7 @@ public class UsageService {
         return new UsageBalance(amount.limitMs(), amount.usedMs(), period.endsAt());
     }
 
-    /**
-     * 같은 값을 다시 보내거나 순서가 뒤바뀌어도 늘어난 만큼만 차감하고, 한도를 넘는 만큼은 차감하지 않는다.
-     * 달을 넘겨 녹음해도 시작한 달에서 차감한다.
-     *
-     * @param totalReceivedMs 이번에 추가된 길이가 아니라, 이 녹음에서 지금까지 받은 소리의 총 길이(일시정지 제외)
-     */
+    // totalReceivedMs: 추가된 길이가 아니라 이 녹음에서 지금까지 받은 총 길이(일시정지 제외)
     @Transactional
     public UsageBalance charge(Long noteId, long totalReceivedMs) {
         if (totalReceivedMs < 0) {
@@ -54,7 +49,7 @@ public class UsageService {
         }
         RecordedNote note = recordingUsageRepository.findNote(noteId)
                 .orElseThrow(() -> new CustomException(CommonErrorCode.NOT_FOUND));
-        // 같은 회원의 차감을 차례로 처리한다. 아래 조회는 모두 잠근 뒤에 해야 앞 요청의 결과를 본다.
+        // 잠근 뒤에 조회해야 같은 회원의 앞 차감 결과를 본다.
         User user = userRepository.findByIdForUpdate(note.getUserId())
                 .orElseThrow(() -> new CustomException(CommonErrorCode.NOT_FOUND));
 

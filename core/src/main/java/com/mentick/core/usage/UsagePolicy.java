@@ -5,7 +5,7 @@ import java.time.Instant;
 import java.time.YearMonth;
 import java.time.ZoneId;
 
-// 무료 한도와 초기화 기준. 시각은 UTC로 저장하고, 한국 시간은 달을 나눌 때만 쓴다.
+// 시각은 UTC로 저장하고, 한국 시간은 달을 나눌 때만 쓴다.
 final class UsagePolicy {
 
     static final long MONTHLY_LIMIT_MS = Duration.ofMinutes(300).toMillis();
