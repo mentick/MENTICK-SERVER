@@ -43,6 +43,15 @@ springdoc:
     path: /swagger-ui
 
 mentick:
+  web:
+    base-url: ${WEB_BASE_URL}
+    start-path: /sign-in
+    consent-path: /consent
+    notes-path: /notes
+    # 쿠키를 주고받으므로 *는 쓸 수 없다.
+    allowed-origins: ${WEB_ALLOWED_ORIGINS:${mentick.web.base-url}}
+    # 웹과 API의 서브도메인이 다르면 공통 상위 도메인을 넣어야 웹이 CSRF 쿠키를 읽을 수 있다.
+    csrf-cookie-domain: ${CSRF_COOKIE_DOMAIN:}
   jwt:
     secret: ${JWT_SECRET}
     access-token-expiration: 30m
