@@ -199,12 +199,12 @@ class NoteApiTest {
     }
 
     @Test
-    @DisplayName("제목이 비었거나 100자를 넘으면 400, 없거나 다른 사람의 노트는 404")
+    @DisplayName("제목이 비었거나 100자를 넘거나 저장할 수 없는 문자가 있으면 400, 없거나 다른 사람의 노트는 404")
     void updateTitleInvalid() throws Exception {
         insertNote(10, ME, "2026-12-26T05:00:00Z");
         insertNote(20, OTHER, "2026-12-26T05:00:00Z");
 
-        for (String title : new String[]{"", "   ", "가".repeat(101)}) {
+        for (String title : new String[]{"", "   ", "가".repeat(101), "a\\u0000b"}) {
             sendTitle(10, title).andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
         }
