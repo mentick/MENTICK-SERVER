@@ -195,7 +195,7 @@ class NoteApiTest {
                 .containsEntry("title_edited", true)
                 .containsEntry("duration_ms", 1800000L);
 
-        sendTitle(10, "가".repeat(100)).andExpect(status().isOk());
+        sendTitle(10, " " + "가".repeat(100) + " ").andExpect(status().isOk());
     }
 
     @Test

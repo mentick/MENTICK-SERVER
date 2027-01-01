@@ -41,11 +41,10 @@ public class NoteService {
 
     @Transactional
     public UpdateNoteTitleResponse updateTitle(Long userId, Long noteId, String title) {
-        String newTitle = title.strip();
-        if (noteRepository.updateTitle(noteId, userId, newTitle, Instant.now()) == 0) {
+        if (noteRepository.updateTitle(noteId, userId, title, Instant.now()) == 0) {
             throw new CustomException(NoteErrorCode.NOTE_NOT_FOUND);
         }
-        return new UpdateNoteTitleResponse(noteId.toString(), newTitle);
+        return new UpdateNoteTitleResponse(noteId.toString(), title);
     }
 
     private List<Note> findNotes(Long userId, String cursor, Limit limit) {

@@ -13,4 +13,9 @@ public record UpdateNoteTitleRequest(
         @Pattern(regexp = "[^\\x00]*", message = "사용할 수 없는 문자가 있습니다.")
         String title
 ) {
+
+    // 앞뒤 공백을 뺀 제목으로 길이를 검증한다.
+    public UpdateNoteTitleRequest {
+        title = title == null ? null : title.strip();
+    }
 }
