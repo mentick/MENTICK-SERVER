@@ -26,16 +26,17 @@ public class PgJobQueue implements JobQueue {
             RETURNING id
             """;
 
+    // 충돌한 기존 행을 잠그고 읽는다. 잠금을 쥐고 있는 동안 워커가 상태를 바꾸지 못하므로,
+    // 읽은 상태를 기준으로 재등록 여부를 안전하게 정할 수 있다. (동시에 갱신 중이면 끝나길 기다린 뒤 최신 상태를 읽는다)
+    private static final String LOCK_EXISTING = """
+            SELECT id, status FROM jobs WHERE idempotency_key = ? FOR UPDATE
+            """;
+
     // 사용자가 실패한 작업을 다시 요청한 경우: 새 실행 차례로 처음부터 센다.
     private static final String REQUEUE_FAILED = """
             UPDATE jobs
             SET status = 'PENDING', attempts = 0, run_after = now(), locked_until = NULL, updated_at = now()
-            WHERE idempotency_key = ? AND status = 'FAILED'
-            RETURNING id
-            """;
-
-    private static final String FIND_EXISTING = """
-            SELECT id, status FROM jobs WHERE idempotency_key = ?
+            WHERE id = ?
             """;
 
     // 마감이 지난 RUNNING 중 시도를 다 쓴 작업은 더 돌리지 않는다.
@@ -100,16 +101,18 @@ public class PgJobQueue implements JobQueue {
             return new EnqueueResult(inserted.get(0), JobStatus.PENDING, true);
         }
 
-        // 이미 있는 작업. FAILED였다면 다시 대기열에 올린다.
-        List<UUID> requeued = jdbc.query(REQUEUE_FAILED, (rs, i) -> rs.getObject("id", UUID.class), key);
-        if (!requeued.isEmpty()) {
-            return new EnqueueResult(requeued.get(0), JobStatus.PENDING, true);
-        }
-
-        return jdbc.queryForObject(FIND_EXISTING,
-                (rs, i) -> new EnqueueResult(rs.getObject("id", UUID.class),
-                        JobStatus.valueOf(rs.getString("status")), false),
+        // 이미 있는 작업. 행을 잠근 채로 상태를 보고, FAILED였다면 같은 잠금 안에서 다시 대기열에 올린다.
+        ExistingJob existing = jdbc.queryForObject(LOCK_EXISTING,
+                (rs, i) -> new ExistingJob(rs.getObject("id", UUID.class), JobStatus.valueOf(rs.getString("status"))),
                 key);
+        if (existing.status() == JobStatus.FAILED) {
+            jdbc.update(REQUEUE_FAILED, existing.id());
+            return new EnqueueResult(existing.id(), JobStatus.PENDING, true);
+        }
+        return new EnqueueResult(existing.id(), existing.status(), false);
+    }
+
+    private record ExistingJob(UUID id, JobStatus status) {
     }
 
     @Override
