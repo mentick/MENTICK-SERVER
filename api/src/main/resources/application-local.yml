@@ -16,3 +16,6 @@ server:
 mentick:
   web:
     base-url: ${WEB_BASE_URL:http://localhost:5173}
+  auth:
+    email-login:
+      enabled: true

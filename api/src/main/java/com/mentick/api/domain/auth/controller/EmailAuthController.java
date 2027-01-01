@@ -14,6 +14,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -24,6 +25,7 @@ import org.springframework.web.bind.annotation.RestController;
 @Tag(name = "개발용 이메일 인증 API")
 @RestController
 @RequestMapping("/api/v1/auth")
+@ConditionalOnProperty(prefix = "mentick.auth.email-login", name = "enabled", havingValue = "true")
 @RequiredArgsConstructor
 @SecurityRequirements
 public class EmailAuthController {
