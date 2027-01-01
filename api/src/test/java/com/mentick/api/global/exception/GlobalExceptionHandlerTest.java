@@ -1,5 +1,6 @@
 package com.mentick.api.global.exception;
 
+import static com.mentick.api.support.TestRequests.csrf;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
@@ -10,15 +11,15 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.mentick.api.domain.auth.controller.AuthController;
+import com.mentick.api.domain.auth.controller.EmailAuthController;
 import com.mentick.api.domain.auth.exception.AuthErrorCode;
 import com.mentick.api.domain.auth.service.AuthService;
-import com.mentick.api.domain.user.service.ConsentService;
-import com.mentick.api.global.config.SecurityConfig;
-import com.mentick.api.global.security.JwtConfig;
-import com.mentick.api.global.security.SecurityErrorHandler;
+import com.mentick.api.support.ImportSecurity;
 import com.mentick.common.exception.CommonErrorCode;
 import com.mentick.common.exception.CustomException;
+import com.mentick.storage.user.User;
+import com.mentick.storage.user.UserConsentRepository;
+import com.mentick.storage.user.UserRepository;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import org.junit.jupiter.api.DisplayName;
@@ -34,6 +35,7 @@ import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -42,10 +44,10 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
-@WebMvcTest(AuthController.class)
+@WebMvcTest(EmailAuthController.class)
 @ActiveProfiles("local")
-@Import({SecurityConfig.class, JwtConfig.class, SecurityErrorHandler.class,
-        GlobalExceptionHandlerTest.FailingController.class})
+@ImportSecurity
+@Import(GlobalExceptionHandlerTest.FailingController.class)
 @ExtendWith(OutputCaptureExtension.class)
 class GlobalExceptionHandlerTest {
 
@@ -55,7 +57,8 @@ class GlobalExceptionHandlerTest {
 
     @Autowired MockMvc mockMvc;
     @MockitoBean AuthService authService;
-    @MockitoBean ConsentService consentService;
+    @MockitoBean UserRepository userRepository;
+    @MockitoBean UserConsentRepository userConsentRepository;
 
     @Test
     @DisplayName("없는 주소는 404")
@@ -73,21 +76,25 @@ class GlobalExceptionHandlerTest {
     @Test
     @DisplayName("JSON이 아닌 요청은 415")
     void unsupportedMediaType() throws Exception {
-        expectError(post(LOGIN).contentType(MediaType.TEXT_PLAIN).content("hello"),
+        expectError(post(LOGIN).with(csrf()).contentType(MediaType.TEXT_PLAIN).content("hello"),
                 CommonErrorCode.UNSUPPORTED_MEDIA_TYPE);
     }
 
     @Test
     @DisplayName("JSON이 아닌 응답을 요청하면 406이고, 에러 본문은 JSON이다")
     void notAcceptable() throws Exception {
-        expectError(post(LOGIN).contentType(MediaType.APPLICATION_JSON).content(LOGIN_BODY)
+        User user = User.createWithEmail("secret@example.com", "hash", "secret");
+        ReflectionTestUtils.setField(user, "id", 1L);
+        given(authService.login(any())).willReturn(user);
+
+        expectError(post(LOGIN).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(LOGIN_BODY)
                 .accept(MediaType.APPLICATION_XML), CommonErrorCode.NOT_ACCEPTABLE);
     }
 
     @Test
     @DisplayName("깨진 JSON은 400이고, 로그에 입력값을 남기지 않는다")
     void brokenJson(CapturedOutput output) throws Exception {
-        expectError(post(LOGIN).contentType(MediaType.APPLICATION_JSON).content("{\"email\": secret@example.com"),
+        expectError(post(LOGIN).with(csrf()).contentType(MediaType.APPLICATION_JSON).content("{\"email\": secret@example.com"),
                 CommonErrorCode.INVALID_REQUEST);
         assertThat(output).contains("HttpMessageNotReadableException").doesNotContain("secret");
     }
@@ -95,7 +102,7 @@ class GlobalExceptionHandlerTest {
     @Test
     @DisplayName("입력값 검증 실패는 400이고 틀린 필드를 알려준다")
     void validation() throws Exception {
-        mockMvc.perform(post(LOGIN).contentType(MediaType.APPLICATION_JSON)
+        mockMvc.perform(post(LOGIN).with(csrf()).contentType(MediaType.APPLICATION_JSON)
                         .content("{\"email\": \"not-email\", \"password\": \"password123\"}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("INVALID_REQUEST"))
@@ -145,7 +152,7 @@ class GlobalExceptionHandlerTest {
     }
 
     private ResultActions login() throws Exception {
-        return mockMvc.perform(post(LOGIN).contentType(MediaType.APPLICATION_JSON).content(LOGIN_BODY));
+        return mockMvc.perform(post(LOGIN).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(LOGIN_BODY));
     }
 
     private ResultActions expectError(MockHttpServletRequestBuilder request, CommonErrorCode expected)
