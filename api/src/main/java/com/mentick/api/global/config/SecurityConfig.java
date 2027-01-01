@@ -42,8 +42,7 @@ public class SecurityConfig {
 
     private static final Set<String> TOKEN_IGNORED_PATHS = Set.of(
             "/api/v1/auth/signup",
-            "/api/v1/auth/login",
-            "/api/v1/auth/oauth/google"
+            "/api/v1/auth/login"
     );
 
     @Bean
