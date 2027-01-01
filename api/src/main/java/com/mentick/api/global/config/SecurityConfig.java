@@ -27,6 +27,7 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 public class SecurityConfig {
 
     private static final String CSRF_HEADER = "X-XSRF-TOKEN";
+    private static final String LOGOUT_PATH = "/api/v1/auth/logout";
     private static final String[] PUBLIC_PATHS = {
             "/swagger-ui/**",
             "/swagger-ui.html",
@@ -49,6 +50,7 @@ public class SecurityConfig {
                 // 로그인하지 않은 요청에는 세션을 만들지 않는다.
                 .requestCache(AbstractHttpConfigurer::disable)
                 .authorizeHttpRequests(auth -> auth
+                        .requestMatchers(LOGOUT_PATH).authenticated()
                         .requestMatchers(PUBLIC_PATHS).permitAll()
                         .anyRequest().authenticated())
                 .exceptionHandling(e -> e
