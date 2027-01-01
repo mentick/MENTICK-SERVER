@@ -2,6 +2,7 @@ package com.mentick.api.domain.note;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -16,6 +17,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
@@ -178,6 +180,42 @@ class NoteApiTest {
             expectNotFound(send(get(PATH + "/" + id)));
         }
         send(get(PATH + "/abc")).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @DisplayName("제목을 고치면 앞뒤 공백을 지우고 사용자가 고친 제목으로 표시한다")
+    void updateTitle() throws Exception {
+        insertNote(10, ME, "2026-12-26T05:00:00Z");
+
+        sendTitle(10, "  1차 출시 회의 ").andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.id").value("10"))
+                .andExpect(jsonPath("$.data.title").value("1차 출시 회의"));
+        assertThat(jdbc.queryForMap("SELECT title, title_edited, duration_ms FROM notes WHERE id = 10"))
+                .containsEntry("title", "1차 출시 회의")
+                .containsEntry("title_edited", true)
+                .containsEntry("duration_ms", 1800000L);
+
+        sendTitle(10, "가".repeat(100)).andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("제목이 비었거나 100자를 넘으면 400, 없거나 다른 사람의 노트는 404")
+    void updateTitleInvalid() throws Exception {
+        insertNote(10, ME, "2026-12-26T05:00:00Z");
+        insertNote(20, OTHER, "2026-12-26T05:00:00Z");
+
+        for (String title : new String[]{"", "   ", "가".repeat(101)}) {
+            sendTitle(10, title).andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+        }
+        expectNotFound(sendTitle(20, "남의 노트"));
+        expectNotFound(sendTitle(999, "없는 노트"));
+        assertThat(jdbc.queryForList("SELECT DISTINCT title FROM notes", String.class)).containsExactly("출시 범위 회의");
+    }
+
+    private ResultActions sendTitle(long id, String title) throws Exception {
+        return send(patch(PATH + "/" + id).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"title\": \"" + title + "\"}"));
     }
 
     private static void expectNotFound(ResultActions result) throws Exception {
