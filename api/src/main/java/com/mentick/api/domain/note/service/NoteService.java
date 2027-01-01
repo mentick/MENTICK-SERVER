@@ -1,8 +1,11 @@
 package com.mentick.api.domain.note.service;
 
 import com.mentick.api.domain.note.dto.NoteCursor;
+import com.mentick.api.domain.note.dto.NoteDetailResponse;
 import com.mentick.api.domain.note.dto.NoteListResponse;
 import com.mentick.api.domain.note.dto.NoteListResponse.NoteItem;
+import com.mentick.api.domain.note.exception.NoteErrorCode;
+import com.mentick.common.exception.CustomException;
 import com.mentick.storage.note.Note;
 import com.mentick.storage.note.NoteRepository;
 import java.util.List;
@@ -25,6 +28,13 @@ public class NoteService {
         return new NoteListResponse(
                 notes.stream().map(NoteItem::from).toList(),
                 hasNext ? NoteCursor.from(notes.getLast()).encode() : null);
+    }
+
+    public NoteDetailResponse getNote(Long userId, Long noteId) {
+        // 다른 사람의 노트는 존재 여부도 드러내지 않는다.
+        Note note = noteRepository.findByIdAndUserId(noteId, userId)
+                .orElseThrow(() -> new CustomException(NoteErrorCode.NOTE_NOT_FOUND));
+        return NoteDetailResponse.of(note, noteRepository.findHeadline(noteId).orElse(null));
     }
 
     private List<Note> findNotes(Long userId, String cursor, Limit limit) {
