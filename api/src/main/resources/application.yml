@@ -29,6 +29,8 @@ spring:
 
 server:
   port: 8080
+  # 프록시가 보낸 X-Forwarded-Proto로 구글 콜백 주소를 https로 만든다. 사설 IP에서 온 헤더만 믿는다.
+  forward-headers-strategy: native
   servlet:
     session:
       cookie:
@@ -58,6 +60,9 @@ mentick:
     # 이메일 주인인지 확인하지 않고 가입되므로 운영에서는 켜지 않는다.
     email-login:
       enabled: false
+    google:
+      client-id: ${GOOGLE_CLIENT_ID:}
+      client-secret: ${GOOGLE_CLIENT_SECRET:}
   adapters:
     soniox:
       enabled: false

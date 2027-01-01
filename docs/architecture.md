@@ -32,6 +32,7 @@ flowchart TB
     Adapters --> Soniox[Soniox<br/>한국어 받아쓰기]
     Adapters --> OpenAI[OpenAI<br/>요약 · 할 일]
     Adapters --> S3[(S3<br/>녹음 파일)]
+    API --> Google[Google<br/>간편 로그인]
     Storage --> DB[(PostgreSQL<br/>RDS)]
 ```
 

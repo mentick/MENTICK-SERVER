@@ -12,8 +12,10 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.mentick.api.domain.auth.controller.AuthController;
 import com.mentick.api.domain.auth.controller.EmailAuthController;
 import com.mentick.api.domain.auth.service.AuthService;
 import com.mentick.api.global.security.LoginUser;
@@ -48,7 +50,8 @@ import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-@WebMvcTest(EmailAuthController.class)
+@WebMvcTest(controllers = {AuthController.class, EmailAuthController.class},
+        properties = "mentick.auth.google.client-id=")
 @ActiveProfiles("local")
 @ImportSecurity
 @Import({AuthService.class, AuthControllerTest.ProtectedController.class})
@@ -222,6 +225,14 @@ class AuthControllerTest {
         mockMvc.perform(get("/api/v1/test/me").with(loginAs(7L)))
                 .andExpect(status().isOk())
                 .andExpect(content().string("7"));
+    }
+
+    @Test
+    @DisplayName("구글 설정이 비어 있으면 구글로 보내지 않고 시작 화면에 이유를 전달한다")
+    void googleNotConfigured() throws Exception {
+        mockMvc.perform(get("/api/v1/auth/oauth/google"))
+                .andExpect(status().isFound())
+                .andExpect(redirectedUrl("http://localhost:5173/sign-in?error=SERVICE_UNAVAILABLE"));
     }
 
     private ResultActions send(String path, String body) throws Exception {

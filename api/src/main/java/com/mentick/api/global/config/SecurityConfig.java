@@ -1,5 +1,6 @@
 package com.mentick.api.global.config;
 
+import com.mentick.api.domain.auth.google.GoogleLoginConfigurer;
 import com.mentick.api.global.security.SecurityErrorHandler;
 import java.time.Duration;
 import java.util.List;
@@ -39,7 +40,7 @@ public class SecurityConfig {
     @Bean
     public SecurityFilterChain securityFilterChain(
             HttpSecurity http, SecurityErrorHandler errorHandler, CsrfTokenRepository csrfTokenRepository,
-            CorsConfigurationSource corsConfigurationSource) throws Exception {
+            CorsConfigurationSource corsConfigurationSource, GoogleLoginConfigurer googleLogin) throws Exception {
         http
                 .cors(cors -> cors.configurationSource(corsConfigurationSource))
                 // spa()가 토큰 저장소를 기본값으로 바꾸므로 csrfTokenRepository()는 그 뒤에 호출해야 한다.
@@ -56,6 +57,7 @@ public class SecurityConfig {
                 .exceptionHandling(e -> e
                         .authenticationEntryPoint(errorHandler)
                         .accessDeniedHandler(errorHandler));
+        googleLogin.configure(http);
         return http.build();
     }
 
