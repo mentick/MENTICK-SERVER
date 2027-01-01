@@ -9,6 +9,7 @@ import com.mentick.core.usage.UsageBalance;
 import com.mentick.core.usage.UsageService;
 import com.mentick.storage.user.User;
 import com.mentick.storage.user.UserRepository;
+import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -58,6 +59,7 @@ class UsageServiceTest {
 
     @BeforeEach
     void setUp() {
+        jdbc.update("DELETE FROM notes");
         jdbc.update("DELETE FROM users");
         userId = userRepository.save(User.createWithGoogle("sub", "mentick@gmail.com", "멘틱")).getId();
         given(clock.instant()).willReturn(JANUARY);
@@ -73,6 +75,7 @@ class UsageServiceTest {
     @Test
     @DisplayName("같은 총 길이를 다시 보내거나 늦게 온 작은 값은 차감하지 않는다")
     void chargeOnlyIncrease() {
+        createNotes(2);
         charge(1L, 10_000);
         charge(1L, 10_000);
         charge(1L, 25_000);
@@ -85,6 +88,7 @@ class UsageServiceTest {
     @Test
     @DisplayName("한도까지만 차감하고, 더 보내도 남은 시간은 0이다")
     void stopAtLimit() {
+        createNotes(2);
         charge(1L, LIMIT - 1_000);
         UsageBalance balance = charge(2L, 5_000);
         charge(2L, 9_000);
@@ -98,10 +102,11 @@ class UsageServiceTest {
     @DisplayName("자정을 넘긴 녹음은 시작한 달에서 차감하고, 새 달은 300분으로 시작한다")
     void chargeToStartedMonth() {
         Instant beforeMidnight = FEBRUARY_START.minusMillis(1);
-        usageService.charge(userId, 1L, beforeMidnight, MINUTE);
+        createNote(1L, beforeMidnight);
+        charge(1L, MINUTE);
 
         given(clock.instant()).willReturn(FEBRUARY_START);
-        UsageBalance january = usageService.charge(userId, 1L, beforeMidnight, 3 * MINUTE);
+        UsageBalance january = charge(1L, 3 * MINUTE);
 
         assertThat(january).isEqualTo(new UsageBalance(LIMIT, 3 * MINUTE, FEBRUARY_START));
         assertThat(usageService.getBalance(userId))
@@ -111,6 +116,7 @@ class UsageServiceTest {
     @Test
     @DisplayName("같은 녹음의 차감이 동시에 100번 와도 가장 큰 총 길이만큼만 차감한다")
     void concurrentSameRecording() throws Exception {
+        createNotes(1);
         runConcurrently(100, i -> charge(1L, (i / 2 + 1) * 1_000L));
 
         assertThat(usageService.getBalance(userId).usedMs()).isEqualTo(50_000);
@@ -120,6 +126,7 @@ class UsageServiceTest {
     @Test
     @DisplayName("다른 녹음 100개가 동시에 차감해도 한도를 넘지 않고, 합계가 녹음별 기록과 같다")
     void concurrentAtLimit() throws Exception {
+        createNotes(100);
         runConcurrently(100, i -> charge(i + 1L, 7 * MINUTE));
 
         assertThat(usageService.getBalance(userId).usedMs()).isEqualTo(LIMIT);
@@ -129,6 +136,7 @@ class UsageServiceTest {
     @Test
     @DisplayName("한 트랜잭션에서 조회한 뒤 차감해도 그 사이 다른 요청의 차감을 잃지 않는다")
     void chargeAfterReadInSameTransaction() {
+        createNotes(2);
         transaction.executeWithoutResult(status -> {
             usageService.getBalance(userId);
             try {
@@ -143,22 +151,52 @@ class UsageServiceTest {
     }
 
     @Test
-    @DisplayName("없는 회원, 다른 회원의 녹음, 음수 길이는 차감하지 않는다")
-    void invalid() {
-        charge(1L, 1_000);
+    @DisplayName("첫 차감부터 노트 주인의 사용량만 줄어든다")
+    void chargeNoteOwner() {
         Long otherId = userRepository.save(User.createWithGoogle("other", "other@gmail.com", "다른")).getId();
+        createNotes(1);
 
-        assertThatThrownBy(() -> usageService.charge(0L, 2L, JANUARY, 1_000)).isInstanceOf(CustomException.class);
-        assertThatThrownBy(() -> usageService.charge(otherId, 1L, JANUARY, 2_000))
-                .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> charge(1L, -1)).isInstanceOf(IllegalArgumentException.class);
+        charge(1L, 1_000);
 
         assertThat(usageService.getBalance(userId).usedMs()).isEqualTo(1_000);
         assertThat(usageService.getBalance(otherId).usedMs()).isZero();
     }
 
+    @Test
+    @DisplayName("노트를 지워도 이미 차감한 사용량은 남는다")
+    void keepUsageAfterNoteDeleted() {
+        createNotes(1);
+        charge(1L, 1_000);
+
+        jdbc.update("DELETE FROM notes");
+
+        assertThat(usageService.getBalance(userId).usedMs()).isEqualTo(1_000);
+    }
+
+    @Test
+    @DisplayName("없는 노트와 음수 길이는 차감하지 않는다")
+    void invalid() {
+        createNotes(1);
+
+        assertThatThrownBy(() -> charge(2L, 1_000)).isInstanceOf(CustomException.class);
+        assertThatThrownBy(() -> charge(1L, -1)).isInstanceOf(IllegalArgumentException.class);
+
+        assertThat(usageService.getBalance(userId).usedMs()).isZero();
+    }
+
     private UsageBalance charge(Long noteId, long totalReceivedMs) {
-        return usageService.charge(userId, noteId, JANUARY, totalReceivedMs);
+        return usageService.charge(noteId, totalReceivedMs);
+    }
+
+    private void createNotes(int count) {
+        for (long id = 1; id <= count; id++) {
+            createNote(id, JANUARY);
+        }
+    }
+
+    private void createNote(Long noteId, Instant recordedAt) {
+        jdbc.update("INSERT INTO notes (id, user_id, title, recording_state, recorded_at) VALUES (?, ?, '회의', 'STOPPED', ?)",
+                noteId, userId, Timestamp.from(recordedAt));
     }
 
     private long chargedMs(Long noteId) {
