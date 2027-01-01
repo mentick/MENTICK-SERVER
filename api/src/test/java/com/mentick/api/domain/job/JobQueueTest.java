@@ -167,7 +167,7 @@ class JobQueueTest {
         for (int attempt = 1; attempt <= max; attempt++) {
             Job job = queue.poll().orElseThrow();
             assertThat(job.attempts()).isEqualTo(attempt);
-            queue.fail(job.id(), "boom");
+            queue.fail(job, "boom");
 
             if (attempt < max) {
                 assertThat(statusOf(result)).isEqualTo("PENDING");
@@ -184,7 +184,10 @@ class JobQueueTest {
         assertThat(again.jobId()).isEqualTo(result.jobId());
         assertThat(statusOf(result)).isEqualTo("PENDING");
         assertThat(count()).isEqualTo(1);
-        assertThat(queue.poll()).isPresent();
+
+        // 시도 번호는 되돌리지 않고 이어서 센다 (옛 시도와 번호가 겹치지 않게)
+        Job rerun = queue.poll().orElseThrow();
+        assertThat(rerun.attempts()).isEqualTo(max + 1);
     }
 
     @Test
@@ -192,7 +195,7 @@ class JobQueueTest {
     void failedJobWaitsBeforeRetry() {
         queue.enqueue(TYPE, "note-6", "{}");
         Job job = queue.poll().orElseThrow();
-        queue.fail(job.id(), "boom");
+        queue.fail(job, "boom");
 
         assertThat(queue.poll()).isEmpty();
     }
@@ -209,6 +212,22 @@ class JobQueueTest {
         Job second = queue.poll().orElseThrow();
         assertThat(second.id()).isEqualTo(result.jobId());
         assertThat(second.attempts()).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("마감이 지나 다른 워커가 가져간 작업에, 옛 시도가 늦게 보낸 완료·실패는 반영하지 않는다")
+    void staleResultIsIgnored() {
+        EnqueueResult result = queue.enqueue(TYPE, "note-8", "{}");
+        Job stale = queue.poll().orElseThrow();
+        jdbc.update("UPDATE jobs SET locked_until = now() - interval '1 second' WHERE id = ?", stale.id());
+        Job current = queue.poll().orElseThrow();
+
+        queue.complete(stale);
+        queue.fail(stale, "늦게 도착한 실패");
+        assertThat(statusOf(result)).as("옛 시도의 결과는 무시한다").isEqualTo("RUNNING");
+
+        queue.complete(current);
+        assertThat(statusOf(result)).isEqualTo("COMPLETED");
     }
 
     private String statusOf(EnqueueResult result) {

@@ -12,9 +12,11 @@ public interface JobQueue {
     // 실행할 차례인 작업 하나를 RUNNING으로 바꿔서 꺼낸다. 없으면 빈 값.
     Optional<Job> poll();
 
-    void complete(UUID jobId);
+    // poll로 받은 그 시도(job.attempts)가 아직 유효할 때만 반영한다.
+    // 실행 마감이 지나 다른 워커가 같은 작업을 다시 가져갔다면, 늦게 끝난 옛 시도의 결과는 무시한다.
+    void complete(Job job);
 
-    void fail(UUID jobId, String error);
+    void fail(Job job, String error);
 
     enum JobStatus {
         PENDING, RUNNING, COMPLETED, FAILED

@@ -32,10 +32,13 @@ public class PgJobQueue implements JobQueue {
             SELECT id, status FROM jobs WHERE idempotency_key = ? FOR UPDATE
             """;
 
-    // 사용자가 실패한 작업을 다시 요청한 경우: 새 실행 차례로 처음부터 센다.
+    // 사용자가 실패한 작업을 다시 요청한 경우: 실행 기회를 새로 준다.
+    // attempts는 되돌리지 않고 max_attempts를 늘린다. attempts가 시도마다 다른 값으로 계속 커져야 complete/fail이
+    // "내가 꺼낸 그 시도"인지 가려낼 수 있다.
     private static final String REQUEUE_FAILED = """
             UPDATE jobs
-            SET status = 'PENDING', attempts = 0, run_after = now(), locked_until = NULL, updated_at = now()
+            SET status = 'PENDING', max_attempts = attempts + ?, run_after = now(), locked_until = NULL,
+                updated_at = now()
             WHERE id = ?
             """;
 
@@ -66,7 +69,7 @@ public class PgJobQueue implements JobQueue {
     private static final String COMPLETE = """
             UPDATE jobs
             SET status = 'COMPLETED', locked_until = NULL, last_error = NULL, updated_at = now()
-            WHERE id = ? AND status = 'RUNNING'
+            WHERE id = ? AND status = 'RUNNING' AND attempts = ?
             """;
 
     // 시도가 남았으면 PENDING으로 돌려 일정 시간 뒤 다시 실행하고, 다 썼으면 FAILED로 끝낸다.
@@ -76,7 +79,7 @@ public class PgJobQueue implements JobQueue {
                 run_after = CASE WHEN attempts >= max_attempts THEN run_after
                                  ELSE now() + (? * interval '1 second') END,
                 locked_until = NULL, last_error = ?, updated_at = now()
-            WHERE id = ? AND status = 'RUNNING'
+            WHERE id = ? AND status = 'RUNNING' AND attempts = ?
             """;
 
     private static final RowMapper<Job> JOB_MAPPER = (rs, rowNum) -> new Job(
@@ -106,7 +109,7 @@ public class PgJobQueue implements JobQueue {
                 (rs, i) -> new ExistingJob(rs.getObject("id", UUID.class), JobStatus.valueOf(rs.getString("status"))),
                 key);
         if (existing.status() == JobStatus.FAILED) {
-            jdbc.update(REQUEUE_FAILED, existing.id());
+            jdbc.update(REQUEUE_FAILED, properties.maxAttempts(), existing.id());
             return new EnqueueResult(existing.id(), JobStatus.PENDING, true);
         }
         return new EnqueueResult(existing.id(), existing.status(), false);
@@ -124,17 +127,17 @@ public class PgJobQueue implements JobQueue {
 
     @Override
     @Transactional
-    public void complete(UUID jobId) {
-        if (jdbc.update(COMPLETE, jobId) == 0) {
-            log.warn("완료 처리할 RUNNING 작업이 없다 (마감이 지나 다른 워커가 가져갔을 수 있다): {}", jobId);
+    public void complete(Job job) {
+        if (jdbc.update(COMPLETE, job.id(), job.attempts()) == 0) {
+            log.warn("완료 결과를 버린다. 마감이 지나 다른 워커가 가져갔다: id={}, attempts={}", job.id(), job.attempts());
         }
     }
 
     @Override
     @Transactional
-    public void fail(UUID jobId, String error) {
-        if (jdbc.update(FAIL, properties.retryDelaySeconds(), error, jobId) == 0) {
-            log.warn("실패 처리할 RUNNING 작업이 없다 (마감이 지나 다른 워커가 가져갔을 수 있다): {}", jobId);
+    public void fail(Job job, String error) {
+        if (jdbc.update(FAIL, properties.retryDelaySeconds(), error, job.id(), job.attempts()) == 0) {
+            log.warn("실패 결과를 버린다. 마감이 지나 다른 워커가 가져갔다: id={}, attempts={}", job.id(), job.attempts());
         }
     }
 }

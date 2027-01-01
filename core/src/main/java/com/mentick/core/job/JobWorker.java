@@ -33,10 +33,10 @@ public class JobWorker {
         Job job = polled.get();
         try {
             handlerFor(job.type()).handle(job.payloadJson());
-            jobQueue.complete(job.id());
+            jobQueue.complete(job);
         } catch (Exception e) {
             log.warn("작업 실패: id={}, type={}, attempts={}", job.id(), job.type(), job.attempts(), e);
-            jobQueue.fail(job.id(), String.valueOf(e.getMessage()));
+            jobQueue.fail(job, String.valueOf(e.getMessage()));
         }
         return true;
     }
