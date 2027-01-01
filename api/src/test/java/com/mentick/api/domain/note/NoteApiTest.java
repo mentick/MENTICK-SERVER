@@ -126,6 +126,64 @@ class NoteApiTest {
         }
     }
 
+    @Test
+    @DisplayName("처리 중에도 한 줄 요약이 준비되면 상세 조회로 내려준다")
+    void detail() throws Exception {
+        insertNote(10, ME, "2026-12-26T05:00:00Z");
+        setStates(10, "STOPPED", "COMPLETED", "PROCESSING");
+        send(get(PATH + "/10")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.headline").isEmpty());
+
+        jdbc.update("INSERT INTO summary_items (id, note_id, kind, position, content) VALUES (1, 10, 'POINT', 0, '주제')");
+        jdbc.update("INSERT INTO summary_items (id, note_id, kind, position, content) VALUES (2, 10, 'HEADLINE', 1, '한 줄')");
+        send(get(PATH + "/10"))
+                .andExpect(jsonPath("$.data.id").value("10"))
+                .andExpect(jsonPath("$.data.status").value("PROCESSING"))
+                .andExpect(jsonPath("$.data.recordedAt").value("2026-12-26T14:00:00+09:00"))
+                .andExpect(jsonPath("$.data.steps.recording").value("COMPLETED"))
+                .andExpect(jsonPath("$.data.steps.transcript").value("COMPLETED"))
+                .andExpect(jsonPath("$.data.steps.summary").value("PROCESSING"))
+                .andExpect(jsonPath("$.data.headline").value("한 줄"));
+    }
+
+    @Test
+    @DisplayName("실패한 단계만 3회까지 다시 시도할 수 있다")
+    void detailRetry() throws Exception {
+        insertNote(10, ME, "2026-12-26T05:00:00Z");
+        // 원문 상태, 요약 상태, 원문 재시도, 요약 재시도, retrying, retryable
+        Object[][] cases = {
+                {"FAILED", "WAITING", 0, 0, false, true},
+                {"FAILED", "WAITING", 3, 0, false, false},
+                {"PROCESSING", "WAITING", 1, 0, true, false},
+                {"COMPLETED", "PROCESSING", 1, 0, false, false},
+                {"COMPLETED", "PROCESSING", 0, 1, true, false},
+                {"COMPLETED", "FAILED", 3, 2, false, true},
+                {"COMPLETED", "FAILED", 0, 3, false, false},
+                {"NO_SPEECH", "WAITING", 0, 0, false, false},
+        };
+        for (Object[] c : cases) {
+            setStates(10, "STOPPED", (String) c[0], (String) c[1]);
+            jdbc.update("UPDATE notes SET transcript_retry_count = ?, summary_retry_count = ?", c[2], c[3]);
+            send(get(PATH + "/10"))
+                    .andExpect(jsonPath("$.data.retrying").value(c[4]))
+                    .andExpect(jsonPath("$.data.retryable").value(c[5]));
+        }
+    }
+
+    @Test
+    @DisplayName("없거나 다른 사람의 노트는 상세 조회할 수 없다")
+    void detailNotFound() throws Exception {
+        insertNote(20, OTHER, "2026-12-26T05:00:00Z");
+        for (String id : new String[]{"20", "999"}) {
+            expectNotFound(send(get(PATH + "/" + id)));
+        }
+        send(get(PATH + "/abc")).andExpect(status().isBadRequest());
+    }
+
+    private static void expectNotFound(ResultActions result) throws Exception {
+        result.andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("NOTE_NOT_FOUND"));
+    }
+
     private ResultActions send(MockHttpServletRequestBuilder request) throws Exception {
         return mockMvc.perform(request.principal(() -> String.valueOf(ME)));
     }
