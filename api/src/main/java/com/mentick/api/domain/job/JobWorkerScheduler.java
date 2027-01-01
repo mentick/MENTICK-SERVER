@@ -6,8 +6,9 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 // 주기적으로 작업 큐를 확인해 쌓인 작업을 모두 처리한다. realtime에서는 켜지 않는다.
+// JobWorker는 pgjob 어댑터가 켜져 있을 때만 등록되므로, 스케줄러도 두 설정이 모두 켜졌을 때만 등록한다.
 @Component
-@ConditionalOnProperty(prefix = "mentick.job.worker", name = "enabled", havingValue = "true")
+@ConditionalOnProperty(name = {"mentick.job.worker.enabled", "mentick.adapters.pgjob.enabled"}, havingValue = "true")
 public class JobWorkerScheduler {
 
     private final JobWorker jobWorker;
