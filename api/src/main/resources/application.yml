@@ -18,6 +18,10 @@ spring:
           time_zone: UTC
       # TSID를 만드는 서버 번호. 동시에 떠 있는 서버끼리 겹치면 안 된다. (api 1, realtime 2)
       mentick.tsid.node: ${TSID_NODE:1}
+  session:
+    timeout: 14d
+    jdbc:
+      initialize-schema: never
   flyway:
     enabled: true
     locations: classpath:db/migration
@@ -25,6 +29,14 @@ spring:
 
 server:
   port: 8080
+  servlet:
+    session:
+      cookie:
+        http-only: true
+        same-site: lax
+        secure: true
+        # 쿠키 만료일은 사용 중에 늘어나지 않으므로 길게 둔다. 실제 만료는 spring.session.timeout이 정한다.
+        max-age: 400d
 
 springdoc:
   swagger-ui:

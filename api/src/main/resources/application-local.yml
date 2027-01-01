@@ -6,6 +6,13 @@ spring:
   jpa:
     show-sql: true
 
+server:
+  servlet:
+    session:
+      cookie:
+        # 로컬은 http라서 끈다.
+        secure: false
+
 mentick:
   jwt:
     # 로컬 전용 값입니다. dev, prod는 JWT_SECRET 환경 변수를 넣어야 실행됩니다.
