@@ -13,6 +13,7 @@ import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import java.security.Principal;
 import lombok.RequiredArgsConstructor;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -49,6 +50,13 @@ public class NoteController {
     public ApiResponse<UpdateNoteTitleResponse> updateTitle(
             Principal principal, @PathVariable Long noteId, @RequestBody @Valid UpdateNoteTitleRequest request) {
         return ApiResponse.success(noteService.updateTitle(userId(principal), noteId, request.title()));
+    }
+
+    @Operation(summary = "노트 삭제", description = "원문, 요약, 할 일, 녹음 파일까지 바로 삭제하며 복구할 수 없습니다. 녹음 중이면 삭제할 수 없습니다.")
+    @DeleteMapping("/{noteId}")
+    public ApiResponse<Void> delete(Principal principal, @PathVariable Long noteId) {
+        noteService.delete(userId(principal), noteId);
+        return ApiResponse.success();
     }
 
     private static Long userId(Principal principal) {

@@ -47,6 +47,17 @@ public class NoteService {
         return new UpdateNoteTitleResponse(noteId.toString(), title);
     }
 
+    // 원문, 요약, 할 일은 DB의 ON DELETE CASCADE로 함께 지워진다.
+    @Transactional
+    public void delete(Long userId, Long noteId) {
+        Note note = noteRepository.findByIdAndUserIdForUpdate(noteId, userId)
+                .orElseThrow(() -> new CustomException(NoteErrorCode.NOTE_NOT_FOUND));
+        if (note.isRecording()) {
+            throw new CustomException(NoteErrorCode.RECORDING_IN_PROGRESS);
+        }
+        noteRepository.delete(note);
+    }
+
     private List<Note> findNotes(Long userId, String cursor, Limit limit) {
         if (cursor == null) {
             return noteRepository.findLatest(userId, limit);
