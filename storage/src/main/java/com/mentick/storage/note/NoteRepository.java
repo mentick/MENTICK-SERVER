@@ -2,6 +2,7 @@ package com.mentick.storage.note;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
@@ -19,4 +20,14 @@ public interface NoteRepository extends JpaRepository<Note, Long> {
             order by n.recordedAt desc, n.id desc
             """)
     List<Note> findLatestAfter(Long userId, Instant recordedAt, Long id, Limit limit);
+
+    Optional<Note> findByIdAndUserId(Long id, Long userId);
+
+    @Query(value = """
+            SELECT content FROM summary_items
+            WHERE note_id = :noteId AND kind = 'HEADLINE'
+            ORDER BY position
+            LIMIT 1
+            """, nativeQuery = true)
+    Optional<String> findHeadline(Long noteId);
 }

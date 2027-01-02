@@ -1,5 +1,6 @@
 package com.mentick.api.domain.note.controller;
 
+import com.mentick.api.domain.note.dto.NoteDetailResponse;
 import com.mentick.api.domain.note.dto.NoteListResponse;
 import com.mentick.api.domain.note.service.NoteService;
 import com.mentick.common.response.ApiResponse;
@@ -10,6 +11,7 @@ import jakarta.validation.constraints.Min;
 import java.security.Principal;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -29,6 +31,12 @@ public class NoteController {
             @RequestParam(required = false) String cursor,
             @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size) {
         return ApiResponse.success(noteService.getNotes(userId(principal), cursor, size));
+    }
+
+    @Operation(summary = "노트 상세 조회", description = "제목, 처리 단계, 한 줄 요약을 조회합니다. 원문, 요약, 할 일은 각각의 API로 조회합니다.")
+    @GetMapping("/{noteId}")
+    public ApiResponse<NoteDetailResponse> getNote(Principal principal, @PathVariable Long noteId) {
+        return ApiResponse.success(noteService.getNote(userId(principal), noteId));
     }
 
     private static Long userId(Principal principal) {

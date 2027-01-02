@@ -23,6 +23,9 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class Note extends BaseTimeEntity {
 
+    // 첫 실패는 세지 않고, 원문과 요약을 따로 센다.
+    private static final int MAX_RETRY_COUNT = 3;
+
     @Id
     @Tsid
     private Long id;
@@ -47,6 +50,12 @@ public class Note extends BaseTimeEntity {
     @Column(nullable = false, length = 20)
     private SummaryStatus summaryStatus;
 
+    @Column(nullable = false)
+    private short transcriptRetryCount;
+
+    @Column(nullable = false)
+    private short summaryRetryCount;
+
     // 일시정지 시간은 제외한다.
     @Column(nullable = false)
     private long durationMs;
@@ -56,5 +65,17 @@ public class Note extends BaseTimeEntity {
 
     public boolean isRecording() {
         return recordingState != RecordingState.STOPPED;
+    }
+
+    public boolean isRetrying() {
+        return (transcriptStatus == TranscriptStatus.PROCESSING && transcriptRetryCount > 0)
+                || (summaryStatus == SummaryStatus.PROCESSING && summaryRetryCount > 0);
+    }
+
+    public boolean isRetryable() {
+        if (transcriptStatus == TranscriptStatus.FAILED) {
+            return transcriptRetryCount < MAX_RETRY_COUNT;
+        }
+        return summaryStatus == SummaryStatus.FAILED && summaryRetryCount < MAX_RETRY_COUNT;
     }
 }
