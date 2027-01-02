@@ -3,231 +3,168 @@ package com.mentick.api.domain.auth;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willThrow;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.mentick.api.domain.auth.controller.AuthController;
-import com.mentick.api.domain.auth.dto.OAuthLoginRequest;
-import com.mentick.api.domain.auth.service.AuthService;
+import com.mentick.api.domain.auth.exception.AuthErrorCode;
 import com.mentick.api.domain.auth.service.OAuthLoginService;
+import com.mentick.api.domain.auth.service.OAuthLoginService.LoginResult;
 import com.mentick.api.domain.user.service.ConsentService;
-import com.mentick.api.global.config.SecurityConfig;
-import com.mentick.api.global.security.JwtConfig;
-import com.mentick.api.global.security.JwtProvider;
-import com.mentick.api.global.security.SecurityErrorHandler;
-import com.mentick.common.exception.CommonErrorCode;
 import com.mentick.common.exception.CustomException;
-import com.mentick.common.port.AuthProvider;
-import com.mentick.common.port.AuthProvider.ExternalUser;
 import com.mentick.storage.user.AuthProviderType;
 import com.mentick.storage.user.ConsentType;
 import com.mentick.storage.user.User;
 import com.mentick.storage.user.UserConsentRepository;
 import com.mentick.storage.user.UserRepository;
 import java.time.Instant;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.support.StaticListableBeanFactory;
-import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
-import org.springframework.context.annotation.Import;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.mockito.junit.jupiter.MockitoSettings;
+import org.mockito.quality.Strictness;
 import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.http.MediaType;
-import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.security.oauth2.core.oidc.OidcIdToken;
+import org.springframework.security.oauth2.core.oidc.user.DefaultOidcUser;
+import org.springframework.security.oauth2.core.oidc.user.OidcUser;
 import org.springframework.test.util.ReflectionTestUtils;
-import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.test.web.servlet.ResultActions;
 
-@WebMvcTest(AuthController.class)
-@ActiveProfiles("local")
-@Import({SecurityConfig.class, JwtConfig.class, JwtProvider.class, SecurityErrorHandler.class, AuthService.class,
-        OAuthLoginService.class, ConsentService.class})
+@ExtendWith(MockitoExtension.class)
+@MockitoSettings(strictness = Strictness.LENIENT)
 class OAuthLoginTest {
 
-    private static final String PATH = "/api/v1/auth/oauth/google";
-    private static final String REDIRECT_URI = "http://localhost:5173/login/callback";
-    private static final String BODY = """
-            {"code": "4/0AbCD", "redirectUri": "%s"}""".formatted(REDIRECT_URI);
+    private final Map<String, Object> claims = new HashMap<>(Map.of(
+            "sub", "google-sub", "email", "Mentick@gmail.com", "email_verified", true, "name", "멘틱"));
 
-    @Autowired MockMvc mockMvc;
-    @MockitoBean AuthProvider authProvider;
-    @MockitoBean UserRepository userRepository;
-    @MockitoBean UserConsentRepository userConsentRepository;
+    @Mock UserRepository userRepository;
+    @Mock UserConsentRepository userConsentRepository;
+    private OAuthLoginService service;
 
     @BeforeEach
     void setUp() {
-        givenGoogleUser("멘틱");
+        service = new OAuthLoginService(userRepository, new ConsentService(userRepository, userConsentRepository));
         given(userRepository.saveAndFlush(any())).willAnswer(invocation -> withId(invocation.getArgument(0)));
     }
 
     @Test
-    @DisplayName("처음 로그인하면 구글 회원으로 가입하고 필수 동의가 필요하다고 응답한다")
-    void newUser() throws Exception {
-        send(PATH, BODY)
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.code").value("SUCCESS"))
-                .andExpect(jsonPath("$.data.accessToken").isNotEmpty())
-                .andExpect(jsonPath("$.data.isNewUser").value(true))
-                .andExpect(jsonPath("$.data.consentRequired").value(true))
-                .andExpect(jsonPath("$.data.user.id").value("7"))
-                .andExpect(jsonPath("$.data.user.name").value("멘틱"))
-                .andExpect(jsonPath("$.data.user.email").value("mentick@gmail.com"))
-                .andExpect(jsonPath("$.data.user.provider").value("GOOGLE"));
+    @DisplayName("처음 로그인하면 구글 회원으로 가입하고 필수 동의가 필요하다")
+    void newUser() {
+        assertThat(login()).isEqualTo(new LoginResult(7L, true));
 
         User saved = savedUser();
+        assertThat(saved.getProvider()).isEqualTo(AuthProviderType.GOOGLE);
         assertThat(saved.getProviderSubject()).isEqualTo("google-sub");
+        assertThat(saved.getEmail()).isEqualTo("mentick@gmail.com");
+        assertThat(saved.getName()).isEqualTo("멘틱");
         assertThat(saved.getPasswordHash()).isNull();
     }
 
     @Test
     @DisplayName("구글 이름이 없으면 이메일 앞부분을 쓰고, 100자가 넘으면 자른다")
-    void userName() throws Exception {
-        givenGoogleUser(null);
-        send(PATH, BODY).andExpect(jsonPath("$.data.user.name").value("mentick"));
+    void userName() {
+        claims.remove("name");
+        login();
+        assertThat(savedUser().getName()).isEqualTo("mentick");
 
-        givenGoogleUser("가".repeat(101));
-        send(PATH, BODY).andExpect(jsonPath("$.data.user.name").value("가".repeat(100)));
+        claims.put("name", "가".repeat(101));
+        login();
+        assertThat(savedUser().getName()).isEqualTo("가".repeat(100));
     }
 
     @Test
     @DisplayName("기존 구글 회원은 다시 저장하지 않고, 동의를 마쳤으면 consentRequired가 false")
-    void existingUser() throws Exception {
+    void existingUser() {
         givenExistingGoogleUser();
         given(userConsentRepository.findAgreedTypes(7L, "2026-12")).willReturn(Set.of(ConsentType.values()));
 
-        send(PATH, BODY)
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.isNewUser").value(false))
-                .andExpect(jsonPath("$.data.consentRequired").value(false));
+        assertThat(login()).isEqualTo(new LoginResult(7L, false));
         verify(userRepository, never()).saveAndFlush(any());
     }
 
     @Test
-    @DisplayName("이메일로 이미 가입했으면 합치지 않고 409와 가입 방식을 응답한다")
-    void registeredWithPassword() throws Exception {
+    @DisplayName("이메일로 이미 가입했으면 합치지 않고 거부한다")
+    void registeredWithPassword() {
         given(userRepository.findByEmail("mentick@gmail.com"))
                 .willReturn(Optional.of(User.createWithEmail("mentick@gmail.com", "hash", "mentick")));
 
-        send(PATH, BODY)
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("EMAIL_REGISTERED_WITH_PASSWORD"))
-                .andExpect(jsonPath("$.data.provider").value("EMAIL"));
+        assertRejected(AuthErrorCode.EMAIL_REGISTERED_WITH_PASSWORD);
         verify(userRepository, never()).saveAndFlush(any());
     }
 
     @Test
     @DisplayName("동시에 가입해 유니크 제약에 걸리면 먼저 만들어진 회원으로 로그인한다")
-    void signupRace() throws Exception {
+    void signupRace() {
         User existing = googleUser();
         given(userRepository.findByProviderAndProviderSubject(AuthProviderType.GOOGLE, "google-sub"))
                 .willReturn(Optional.empty())
                 .willReturn(Optional.of(existing));
         willThrow(new DataIntegrityViolationException("duplicate")).given(userRepository).saveAndFlush(any());
 
-        send(PATH, BODY)
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.isNewUser").value(false))
-                .andExpect(jsonPath("$.data.user.id").value("7"));
+        assertThat(login().userId()).isEqualTo(7L);
     }
 
     @Test
-    @DisplayName("이메일을 확인하기 직전에 같은 구글 계정이 가입했으면 409가 아니라 로그인한다")
-    void signupRaceBeforeEmailCheck() throws Exception {
+    @DisplayName("이메일을 확인하기 직전에 같은 구글 계정이 가입했으면 거부하지 않고 로그인한다")
+    void signupRaceBeforeEmailCheck() {
         User existing = googleUser();
         given(userRepository.findByEmail("mentick@gmail.com")).willReturn(Optional.of(existing));
 
-        send(PATH, BODY)
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.isNewUser").value(false))
-                .andExpect(jsonPath("$.data.user.id").value("7"));
+        assertThat(login().userId()).isEqualTo(7L);
         verify(userRepository, never()).saveAndFlush(any());
     }
 
     @Test
-    @DisplayName("같은 이메일을 다른 구글 계정이 쓰고 있으면 409")
-    void emailUsedByOtherGoogleUser() throws Exception {
+    @DisplayName("같은 이메일을 다른 구글 계정이 쓰고 있으면 거부한다")
+    void emailUsedByOtherGoogleUser() {
         User other = withId(User.createWithGoogle("other-sub", "mentick@gmail.com", "다른 회원"));
         given(userRepository.findByEmail("mentick@gmail.com")).willReturn(Optional.of(other));
 
-        send(PATH, BODY)
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("EMAIL_ALREADY_EXISTS"))
-                .andExpect(jsonPath("$.data.provider").value("GOOGLE"));
+        assertRejected(AuthErrorCode.EMAIL_ALREADY_EXISTS);
     }
 
     @Test
-    @DisplayName("탈퇴한 회원은 토큰을 받을 수 없다")
-    void deletedUser() throws Exception {
+    @DisplayName("탈퇴한 회원은 로그인할 수 없다")
+    void deletedUser() {
         ReflectionTestUtils.setField(givenExistingGoogleUser(), "deletedAt", Instant.now());
 
-        send(PATH, BODY).andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("FORBIDDEN"));
+        assertRejected(AuthErrorCode.WITHDRAWN_USER);
     }
 
     @Test
-    @DisplayName("코드가 틀리면 INVALID_OAUTH_CODE, 구글 장애면 SERVICE_UNAVAILABLE")
-    void googleRejects() throws Exception {
-        given(authProvider.authenticate(anyString(), anyString())).willReturn(Optional.empty());
-        send(PATH, BODY).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_OAUTH_CODE"));
+    @DisplayName("이메일이 없거나 인증되지 않았으면 회원을 찾지 않고 거부한다")
+    void emailNotVerified() {
+        claims.put("email_verified", false);
+        assertRejected(AuthErrorCode.EMAIL_NOT_VERIFIED);
+        claims.remove("email_verified");
+        assertRejected(AuthErrorCode.EMAIL_NOT_VERIFIED);
+        claims.put("email_verified", true);
+        claims.remove("email");
+        assertRejected(AuthErrorCode.EMAIL_NOT_VERIFIED);
 
-        given(authProvider.authenticate(anyString(), anyString()))
-                .willThrow(new CustomException(CommonErrorCode.SERVICE_UNAVAILABLE));
-        send(PATH, BODY).andExpect(status().isServiceUnavailable())
-                .andExpect(jsonPath("$.code").value("SERVICE_UNAVAILABLE"));
+        verify(userRepository, never()).findByProviderAndProviderSubject(any(), any());
     }
 
-    @Test
-    @DisplayName("구글 어댑터를 끄면 SERVICE_UNAVAILABLE")
-    void googleDisabled() {
-        OAuthLoginService service = new OAuthLoginService(
-                new StaticListableBeanFactory().getBeanProvider(AuthProvider.class), userRepository, null, null);
-
-        assertThatThrownBy(() -> service.login("google", new OAuthLoginRequest("code", REDIRECT_URI)))
-                .isInstanceOfSatisfying(CustomException.class,
-                        e -> assertThat(e.getErrorCode()).isEqualTo(CommonErrorCode.SERVICE_UNAVAILABLE));
+    private LoginResult login() {
+        Instant now = Instant.now();
+        OidcUser googleUser = new DefaultOidcUser(
+                List.of(), new OidcIdToken("token", now, now.plusSeconds(60), claims));
+        return service.login(googleUser);
     }
 
-    @Test
-    @DisplayName("지원하지 않는 provider와 빠진 값은 구글을 호출하지 않고 400")
-    void invalidRequest() throws Exception {
-        for (String provider : new String[]{"kakao", "email"}) {
-            send("/api/v1/auth/oauth/" + provider, BODY)
-                    .andExpect(status().isBadRequest())
-                    .andExpect(jsonPath("$.code").value("UNSUPPORTED_PROVIDER"));
-        }
-        for (String body : new String[]{"{}", "{\"code\": \"a\"}", "{\"code\": \" \", \"redirectUri\": \"b\"}"}) {
-            send(PATH, body)
-                    .andExpect(status().isBadRequest())
-                    .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
-        }
-        verify(authProvider, never()).authenticate(any(), any());
-    }
-
-    @Test
-    @DisplayName("잘못된 토큰이 헤더에 남아 있어도 로그인할 수 있다")
-    void loginWithInvalidToken() throws Exception {
-        mockMvc.perform(post(PATH).contentType(MediaType.APPLICATION_JSON).content(BODY)
-                        .header("Authorization", "Bearer not-a-jwt"))
-                .andExpect(status().isOk());
-    }
-
-    private ResultActions send(String path, String body) throws Exception {
-        return mockMvc.perform(post(path).contentType(MediaType.APPLICATION_JSON).content(body));
-    }
-
-    private void givenGoogleUser(String name) {
-        given(authProvider.authenticate("4/0AbCD", REDIRECT_URI))
-                .willReturn(Optional.of(new ExternalUser("google-sub", "Mentick@gmail.com", name)));
+    private void assertRejected(AuthErrorCode expected) {
+        assertThatThrownBy(this::login).isInstanceOfSatisfying(CustomException.class,
+                e -> assertThat(e.getErrorCode()).isEqualTo(expected));
     }
 
     private User givenExistingGoogleUser() {
@@ -239,7 +176,7 @@ class OAuthLoginTest {
 
     private User savedUser() {
         ArgumentCaptor<User> saved = ArgumentCaptor.captor();
-        verify(userRepository).saveAndFlush(saved.capture());
+        verify(userRepository, atLeastOnce()).saveAndFlush(saved.capture());
         return saved.getValue();
     }
 

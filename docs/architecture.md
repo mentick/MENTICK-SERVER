@@ -32,7 +32,7 @@ flowchart TB
     Adapters --> Soniox[Soniox<br/>한국어 받아쓰기]
     Adapters --> OpenAI[OpenAI<br/>요약 · 할 일]
     Adapters --> S3[(S3<br/>녹음 파일)]
-    Adapters --> Google[Google<br/>간편 로그인]
+    API --> Google[Google<br/>간편 로그인]
     Storage --> DB[(PostgreSQL<br/>RDS)]
 ```
 
@@ -42,10 +42,10 @@ flowchart TB
 | --- | --- |
 | `api` | REST 서버. 로그인, 노트, 받아쓰기 원문, 요약, 할 일. 녹음 종료 후 작업(전체 요약, 할 일 추출) 워커. Flyway 마이그레이션 실행 |
 | `realtime` | 녹음 WebSocket 서버. Soniox 실시간 받아쓰기 중계, 확정 문장 저장, 3분마다 누적 요약, 녹음 파일 S3 업로드 |
-| `adapters` | 외부 엔진 구현 (Soniox, OpenAI, S3, Google, PostgreSQL 작업 큐). 앱별로 `mentick.adapters.*.enabled`로 켜고 끔 |
+| `adapters` | 외부 엔진 구현 (Soniox, OpenAI, S3, PostgreSQL 작업 큐). 앱별로 `mentick.adapters.*.enabled`로 켜고 끔 |
 | `core` | 두 앱이 같이 쓰는 서비스 로직 (녹음 종료 등) |
 | `storage` | 두 앱이 같이 쓰는 JPA 엔티티·레포지토리 |
-| `common` | 공통 응답·에러, 외부 엔진 인터페이스 (`SttEngine`, `LlmClient`, `AudioStorage`, `AuthProvider`, `JobQueue`) |
+| `common` | 공통 응답·에러, 외부 엔진 인터페이스 (`SttEngine`, `LlmClient`, `AudioStorage`, `JobQueue`) |
 
 api와 realtime은 `common`의 인터페이스를 보고 개발하고, 실제 외부 연결은 `adapters`가 맡습니다.
 

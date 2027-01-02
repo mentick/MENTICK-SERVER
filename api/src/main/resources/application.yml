@@ -18,6 +18,10 @@ spring:
           time_zone: UTC
       # TSID를 만드는 서버 번호. 동시에 떠 있는 서버끼리 겹치면 안 된다. (api 1, realtime 2)
       mentick.tsid.node: ${TSID_NODE:1}
+  session:
+    timeout: 14d
+    jdbc:
+      initialize-schema: never
   flyway:
     enabled: true
     locations: classpath:db/migration
@@ -25,19 +29,44 @@ spring:
 
 server:
   port: 8080
+  # 프록시가 보낸 X-Forwarded-Proto로 구글 콜백 주소를 https로 만든다. 사설 IP에서 온 헤더만 믿는다.
+  forward-headers-strategy: native
+  servlet:
+    session:
+      cookie:
+        http-only: true
+        same-site: lax
+        secure: true
+        # 쿠키 만료일은 사용 중에 늘어나지 않으므로 길게 둔다. 실제 만료는 spring.session.timeout이 정한다.
+        max-age: 400d
 
 springdoc:
   swagger-ui:
     path: /swagger-ui
+    csrf:
+      enabled: true
 
 mentick:
   job:
     worker:
       enabled: true
       poll-interval: 1s
-  jwt:
-    secret: ${JWT_SECRET}
-    access-token-expiration: 30m
+  web:
+    base-url: ${WEB_BASE_URL}
+    start-path: /sign-in
+    consent-path: /consent
+    notes-path: /notes
+    # 쿠키를 주고받으므로 *는 쓸 수 없다.
+    allowed-origins: ${WEB_ALLOWED_ORIGINS:${mentick.web.base-url}}
+    # 웹과 API의 서브도메인이 다르면 공통 상위 도메인을 넣어야 웹이 CSRF 쿠키를 읽을 수 있다.
+    csrf-cookie-domain: ${CSRF_COOKIE_DOMAIN:}
+  auth:
+    # 이메일 주인인지 확인하지 않고 가입되므로 운영에서는 켜지 않는다.
+    email-login:
+      enabled: false
+    google:
+      client-id: ${GOOGLE_CLIENT_ID:}
+      client-secret: ${GOOGLE_CLIENT_SECRET:}
   adapters:
     soniox:
       enabled: false
@@ -51,10 +80,6 @@ mentick:
       bucket: ${S3_BUCKET:}
     pgjob:
       enabled: true
-    google:
-      enabled: true
-      client-id: ${GOOGLE_CLIENT_ID:}
-      client-secret: ${GOOGLE_CLIENT_SECRET:}
 
 management:
   endpoints:

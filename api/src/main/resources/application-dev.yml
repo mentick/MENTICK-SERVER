@@ -3,3 +3,8 @@ spring:
     url: ${DB_URL}
     username: ${DB_USERNAME}
     password: ${DB_PASSWORD}
+
+mentick:
+  auth:
+    email-login:
+      enabled: true

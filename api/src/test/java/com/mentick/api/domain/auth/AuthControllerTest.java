@@ -1,5 +1,7 @@
 package com.mentick.api.domain.auth;
 
+import static com.mentick.api.support.TestRequests.csrf;
+import static com.mentick.api.support.TestRequests.loginAs;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
@@ -10,17 +12,14 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.mentick.api.domain.auth.controller.AuthController;
+import com.mentick.api.domain.auth.controller.EmailAuthController;
 import com.mentick.api.domain.auth.service.AuthService;
-import com.mentick.api.domain.auth.service.OAuthLoginService;
-import com.mentick.api.domain.user.service.ConsentService;
-import com.mentick.api.global.config.SecurityConfig;
-import com.mentick.api.global.security.JwtConfig;
-import com.mentick.api.global.security.JwtProvider;
-import com.mentick.api.global.security.SecurityErrorHandler;
-import com.mentick.common.port.AuthProvider;
+import com.mentick.api.global.security.LoginUser;
+import com.mentick.api.support.ImportSecurity;
 import com.mentick.storage.user.AuthProviderType;
 import com.mentick.storage.user.ConsentType;
 import com.mentick.storage.user.User;
@@ -28,10 +27,8 @@ import com.mentick.storage.user.UserConsent;
 import com.mentick.storage.user.UserConsentRepository;
 import com.mentick.storage.user.UserRepository;
 import java.sql.SQLException;
-import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
 import org.hibernate.exception.ConstraintViolationException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -42,13 +39,9 @@ import org.springframework.boot.test.context.TestComponent;
 import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockHttpSession;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.security.oauth2.jwt.Jwt;
-import org.springframework.security.oauth2.jwt.JwtClaimsSet;
-import org.springframework.security.oauth2.jwt.JwtDecoder;
-import org.springframework.security.oauth2.jwt.JwtEncoder;
-import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -57,10 +50,11 @@ import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-@WebMvcTest(AuthController.class)
+@WebMvcTest(controllers = {AuthController.class, EmailAuthController.class},
+        properties = "mentick.auth.google.client-id=")
 @ActiveProfiles("local")
-@Import({SecurityConfig.class, JwtConfig.class, JwtProvider.class, SecurityErrorHandler.class, AuthService.class,
-        OAuthLoginService.class, ConsentService.class, AuthControllerTest.ProtectedController.class})
+@ImportSecurity
+@Import({AuthService.class, AuthControllerTest.ProtectedController.class})
 class AuthControllerTest {
 
     private static final String CONSENTS = """
@@ -72,15 +66,11 @@ class AuthControllerTest {
 
     @Autowired MockMvc mockMvc;
     @Autowired PasswordEncoder passwordEncoder;
-    @Autowired JwtEncoder jwtEncoder;
-    @Autowired JwtDecoder jwtDecoder;
-    @Autowired JwtProvider jwtProvider;
-    @MockitoBean AuthProvider authProvider;
     @MockitoBean UserRepository userRepository;
     @MockitoBean UserConsentRepository userConsentRepository;
 
     @Test
-    @DisplayName("회원가입하면 비밀번호를 해시로 저장하고 액세스 토큰을 발급한다")
+    @DisplayName("회원가입하면 비밀번호를 해시로 저장하고 로그인한다")
     void signup() throws Exception {
         long userId = 843920174635028480L;
         given(userRepository.saveAndFlush(any())).willAnswer(invocation -> {
@@ -89,7 +79,7 @@ class AuthControllerTest {
             return user;
         });
 
-        String body = send("/api/v1/auth/signup", SIGNUP_BODY)
+        MockHttpSession session = (MockHttpSession) send("/api/v1/auth/signup", SIGNUP_BODY)
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.status").value(201))
                 .andExpect(jsonPath("$.code").value("SUCCESS"))
@@ -97,7 +87,8 @@ class AuthControllerTest {
                 .andExpect(jsonPath("$.data.user.name").value("mentick"))
                 .andExpect(jsonPath("$.data.user.email").value("mentick@gmail.com"))
                 .andExpect(jsonPath("$.data.user.provider").value("EMAIL"))
-                .andReturn().getResponse().getContentAsString();
+                .andExpect(jsonPath("$.data.accessToken").doesNotExist())
+                .andReturn().getRequest().getSession(false);
 
         ArgumentCaptor<User> saved = ArgumentCaptor.captor();
         verify(userRepository).saveAndFlush(saved.capture());
@@ -108,8 +99,10 @@ class AuthControllerTest {
         assertThat(consents.getValue()).extracting(UserConsent::getType)
                 .containsExactlyInAnyOrder(ConsentType.values());
 
-        String token = body.replaceAll(".*\"accessToken\":\"([^\"]+)\".*", "$1");
-        assertThat(jwtDecoder.decode(token).getSubject()).isEqualTo(String.valueOf(userId));
+        givenAccess(userId, ConsentType.values());
+        mockMvc.perform(get("/api/v1/test/me").session(session))
+                .andExpect(status().isOk())
+                .andExpect(content().string(String.valueOf(userId)));
     }
 
     @Test
@@ -191,14 +184,13 @@ class AuthControllerTest {
     }
 
     @Test
-    @DisplayName("로그인하면 토큰을 발급하고, 틀린 비밀번호와 없는 이메일은 같은 401")
+    @DisplayName("로그인하면 회원 정보를 응답하고, 틀린 비밀번호와 없는 이메일은 같은 401")
     void login() throws Exception {
         givenUser(1L);
 
         send("/api/v1/auth/login", LOGIN_BODY)
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.user.email").value("mentick@gmail.com"))
-                .andExpect(jsonPath("$.data.accessToken").isNotEmpty());
+                .andExpect(jsonPath("$.data.user.email").value("mentick@gmail.com"));
         for (String body : new String[]{
                 "{\"email\": \"mentick@gmail.com\", \"password\": \"wrong-password\"}",
                 "{\"email\": \"nobody@gmail.com\", \"password\": \"password123\"}"}) {
@@ -220,37 +212,31 @@ class AuthControllerTest {
     }
 
     @Test
-    @DisplayName("보호된 API: 토큰 없음, 만료, 위조는 401이고 정상 토큰은 사용자 ID를 읽을 수 있다")
+    @DisplayName("보호된 API: 세션이 없거나 없는 회원이면 401이고, 로그인했으면 회원 id를 읽을 수 있다")
     void protectedApi() throws Exception {
         mockMvc.perform(get("/api/v1/test/me"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
-        for (String token : new String[]{expiredToken(), "not-a-jwt"}) {
-            mockMvc.perform(get("/api/v1/test/me").header("Authorization", "Bearer " + token))
-                    .andExpect(status().isUnauthorized())
-                    .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
-        }
+        mockMvc.perform(get("/api/v1/test/me").with(loginAs(7L)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
 
-        given(userConsentRepository.findAgreedTypes(843920174635028480L, "2026-12"))
-                .willReturn(Set.of(ConsentType.values()));
-        mockMvc.perform(get("/api/v1/test/me")
-                        .header("Authorization", "Bearer " + jwtProvider.createAccessToken(843920174635028480L)))
+        givenAccess(7L, ConsentType.values());
+        mockMvc.perform(get("/api/v1/test/me").with(loginAs(7L)))
                 .andExpect(status().isOk())
-                .andExpect(content().string("843920174635028480"));
+                .andExpect(content().string("7"));
     }
 
     @Test
-    @DisplayName("만료된 토큰이 헤더에 있어도 로그인할 수 있다")
-    void loginWithExpiredToken() throws Exception {
-        givenUser(1L);
-
-        mockMvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON).content(LOGIN_BODY)
-                        .header("Authorization", "Bearer " + expiredToken()))
-                .andExpect(status().isOk());
+    @DisplayName("구글 설정이 비어 있으면 구글로 보내지 않고 시작 화면에 이유를 전달한다")
+    void googleNotConfigured() throws Exception {
+        mockMvc.perform(get("/api/v1/auth/oauth/google"))
+                .andExpect(status().isFound())
+                .andExpect(redirectedUrl("http://localhost:5173/sign-in?error=SERVICE_UNAVAILABLE"));
     }
 
     private ResultActions send(String path, String body) throws Exception {
-        return mockMvc.perform(post(path).contentType(MediaType.APPLICATION_JSON).content(body));
+        return mockMvc.perform(post(path).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(body));
     }
 
     private static String signupBody(String email, String password, String passwordConfirm, String consents) {
@@ -270,13 +256,8 @@ class AuthControllerTest {
                 new ConstraintViolationException("violation", new SQLException(), constraint));
     }
 
-    private String expiredToken() {
-        Instant now = Instant.now();
-        return jwtEncoder.encode(JwtEncoderParameters.from(JwtClaimsSet.builder()
-                .subject("1")
-                .issuedAt(now.minusSeconds(7200))
-                .expiresAt(now.minusSeconds(3600))
-                .build())).getTokenValue();
+    private void givenAccess(Long userId, ConsentType... agreedTypes) {
+        given(userRepository.findAgreedTypesOfActiveUser(userId, "2026-12")).willReturn(List.of(agreedTypes));
     }
 
     @TestComponent
@@ -284,8 +265,8 @@ class AuthControllerTest {
     static class ProtectedController {
 
         @GetMapping("/api/v1/test/me")
-        String me(@AuthenticationPrincipal Jwt jwt) {
-            return jwt.getSubject();
+        String me(@AuthenticationPrincipal LoginUser loginUser) {
+            return loginUser.getName();
         }
     }
 }

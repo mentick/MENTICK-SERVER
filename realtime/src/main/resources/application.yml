@@ -34,9 +34,6 @@ mentick:
       bucket: ${S3_BUCKET:}
     pgjob:
       enabled: true
-    google:
-      enabled: false
-      client-id: ${GOOGLE_CLIENT_ID:}
 
 management:
   endpoints:

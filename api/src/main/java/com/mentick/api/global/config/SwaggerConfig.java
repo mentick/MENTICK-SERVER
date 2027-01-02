@@ -11,20 +11,21 @@ import org.springframework.context.annotation.Configuration;
 @Configuration
 public class SwaggerConfig {
 
-    private static final String BEARER = "bearerAuth";
+    private static final String SESSION = "sessionCookie";
 
     @Bean
     public OpenAPI openAPI() {
         return new OpenAPI()
                 .info(new Info()
                         .title("MENTICK API")
-                        .description("MENTICK 서버 API 문서")
+                        .description("MENTICK 서버 API 문서. 로그인하면 브라우저가 세션 쿠키를 함께 보내므로 "
+                                + "Authorize에 값을 넣지 않아도 됩니다.")
                         .version("v1"))
                 .components(new Components()
-                        .addSecuritySchemes(BEARER, new SecurityScheme()
-                                .type(SecurityScheme.Type.HTTP)
-                                .scheme("bearer")
-                                .bearerFormat("JWT")))
-                .addSecurityItem(new SecurityRequirement().addList(BEARER));
+                        .addSecuritySchemes(SESSION, new SecurityScheme()
+                                .type(SecurityScheme.Type.APIKEY)
+                                .in(SecurityScheme.In.COOKIE)
+                                .name("SESSION")))
+                .addSecurityItem(new SecurityRequirement().addList(SESSION));
     }
 }
