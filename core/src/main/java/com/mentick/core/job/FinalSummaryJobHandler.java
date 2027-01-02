@@ -4,6 +4,7 @@ import com.mentick.common.exception.CommonErrorCode;
 import com.mentick.common.exception.CustomException;
 import com.mentick.common.port.LlmClient;
 import com.mentick.core.segment.SegmentSummaryService;
+import com.mentick.core.text.Texts;
 import com.mentick.storage.note.NoteRepository;
 import com.mentick.storage.note.SummaryStatus;
 import com.mentick.storage.summary.SegmentStatus;
@@ -140,7 +141,7 @@ public class FinalSummaryJobHandler implements JobHandler {
 
     private boolean saveHeadline(Long noteId, String headline) {
         return Boolean.TRUE.equals(transaction.execute(status -> {
-            if (noteRepository.findIdForUpdate(noteId).isEmpty()) {
+            if (!lockedAndWritable(noteId)) {
                 return false;
             }
             summaryItemRepository.deleteByNoteIdAndKinds(noteId, EnumSet.of(SummaryKind.HEADLINE));
@@ -149,17 +150,15 @@ public class FinalSummaryJobHandler implements JobHandler {
         }));
     }
 
-    // 노트 기준으로 덮어쓴다. 삭제된 노트면 저장하지 않고 false. summary가 null이면 내용 없이 완료만 기록한다.
+    // 노트 기준으로 덮어쓴다. 삭제됐거나 이미 완료된 노트면 저장하지 않고 false. summary가 null이면 내용 없이 완료만 기록한다.
+    // 한 줄 요약도 여기서 다시 저장한다. 두 실행이 교차해도 완료된 결과는 항상 한 응답의 세트가 된다.
     private boolean saveResult(Long noteId, FinalSummary summary, TaskList taskList,
                                List<TranscriptSentence> sentences) {
         return Boolean.TRUE.equals(transaction.execute(status -> {
-            if (noteRepository.findIdForUpdate(noteId).isEmpty()) {
+            if (!lockedAndWritable(noteId)) {
                 return false;
             }
-            // 한 줄 요약은 먼저 저장했으므로 내용이 있으면 남기고, 요약 없이 완료하는 경우에는 이전 시도의 것까지 지운다.
-            summaryItemRepository.deleteByNoteIdAndKinds(noteId, summary == null
-                    ? EnumSet.allOf(SummaryKind.class)
-                    : EnumSet.of(SummaryKind.POINT, SummaryKind.DECISION));
+            summaryItemRepository.deleteByNoteIdAndKinds(noteId, EnumSet.allOf(SummaryKind.class));
             taskRepository.deleteByNoteId(noteId);
             if (summary != null) {
                 summaryItemRepository.saveAll(items(noteId, summary));
@@ -167,18 +166,27 @@ public class FinalSummaryJobHandler implements JobHandler {
             if (taskList != null) {
                 taskRepository.saveAll(tasks(noteId, taskList, sentences));
             }
-            String title = summary == null ? null : truncate(summary.title(), TITLE_MAX);
+            String title = summary == null ? null : Texts.truncate(summary.title(), TITLE_MAX);
             noteRepository.completeSummary(noteId, title, Instant.now());
             return true;
         }));
     }
 
+    // 노트를 잠근 뒤 최신 상태를 확인한다. 삭제됐거나 이미 COMPLETED면 저장하지 않는다.
+    // (진입할 때의 확인은 AI를 기다리는 사이 낡은 정보가 된다. FAILED는 늦게 도착한 정상 결과이므로 저장을 허용한다)
+    private boolean lockedAndWritable(Long noteId) {
+        return noteRepository.findSummaryStatusForUpdate(noteId)
+                .map(status -> !SummaryStatus.COMPLETED.name().equals(status))
+                .orElse(false);
+    }
+
     private List<SummaryItem> items(Long noteId, FinalSummary summary) {
         List<SummaryItem> items = new ArrayList<>();
+        items.add(new SummaryItem(noteId, SummaryKind.HEADLINE, null, 1, summary.headline().strip()));
         int position = 1;
         for (Point point : nullToEmpty(summary.points())) {
             if (point != null && !isBlank(point.content())) {
-                items.add(new SummaryItem(noteId, SummaryKind.POINT, truncate(point.topic(), TOPIC_MAX),
+                items.add(new SummaryItem(noteId, SummaryKind.POINT, Texts.truncate(point.topic(), TOPIC_MAX),
                         position++, point.content().strip()));
             }
         }
@@ -205,7 +213,7 @@ public class FinalSummaryJobHandler implements JobHandler {
             Integer sourceSeq = sourceStartMs == null ? null : item.sourceSeq();
             LocalDate dueDate = parseDate(item.dueDate());
             LocalTime dueTime = dueDate == null ? null : parseTime(item.dueTime());
-            tasks.add(new Task(noteId, item.content().strip(), truncate(blankToNull(item.assignee()), ASSIGNEE_MAX),
+            tasks.add(new Task(noteId, item.content().strip(), Texts.truncate(blankToNull(item.assignee()), ASSIGNEE_MAX),
                     dueDate, dueTime, sourceSeq, sourceStartMs));
         }
         return tasks;
@@ -283,11 +291,6 @@ public class FinalSummaryJobHandler implements JobHandler {
 
     private static String blankToNull(String value) {
         return isBlank(value) ? null : value.strip();
-    }
-
-    private static String truncate(String value, int max) {
-        String stripped = blankToNull(value);
-        return stripped == null || stripped.length() <= max ? stripped : stripped.substring(0, max);
     }
 
     private static <T> List<T> nullToEmpty(List<T> list) {

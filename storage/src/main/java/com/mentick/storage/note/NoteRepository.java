@@ -53,9 +53,10 @@ public interface NoteRepository extends JpaRepository<Note, Long> {
     @Query("select n.durationMs from Note n where n.id = :id")
     Optional<Long> findDurationMs(Long id);
 
-    // 노트 행을 잠근다. 삭제와 결과 저장이 겹치지 않게 하고, 삭제된 노트면 빈 값을 돌려준다.
-    @Query(value = "select id from notes where id = :id for update", nativeQuery = true)
-    Optional<Long> findIdForUpdate(Long id);
+    // 노트 행을 잠그고 그 시점의 요약 상태를 돌려준다. 삭제된 노트면 빈 값.
+    // 삭제·다른 실행의 완료와 결과 저장이 겹치지 않게 하고, 잠근 뒤의 최신 상태를 보게 한다.
+    @Query(value = "select summary_status from notes where id = :id for update", nativeQuery = true)
+    Optional<String> findSummaryStatusForUpdate(Long id);
 
     // 요약 상태만 바꾼다. 녹음 서버가 같은 행의 다른 값을 동시에 바꾸기 때문이다.
     // 이미 완료된 노트는 건드리지 않는다. (같은 작업이 두 번 실행되거나, 완료 기록만 실패한 경우)

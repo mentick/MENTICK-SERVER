@@ -22,6 +22,9 @@ import java.util.concurrent.Future;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
@@ -36,6 +39,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @SpringBootTest
 @ActiveProfiles("local")
 @Testcontainers
+@ExtendWith(OutputCaptureExtension.class)
 class SegmentSummaryServiceTest {
 
     private static final long MINUTE = 60_000;
@@ -154,6 +158,44 @@ class SegmentSummaryServiceTest {
 
         given(llm.updateRollingSummary(any(), any())).willReturn("{\"topic\":\"주제\",\"content\":\"요약\"}");
         assertThat(service.summarizeCompletedSegments(NOTE_ID, 6 * MINUTE)).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("AI 응답을 읽지 못해도 응답 내용을 로그에 남기지 않고, 저장 없이 멈춘다")
+    void unreadableResponseIsNotLogged(CapturedOutput output) {
+        sentence(1, 1_000, "발언");
+        given(llm.updateRollingSummary(any(), any())).willReturn("극비 회의 내용 {깨진 응답");
+
+        assertThat(service.summarizeCompletedSegments(NOTE_ID, 3 * MINUTE)).isZero();
+
+        assertThat(summaries.findByNoteIdOrderBySeq(NOTE_ID)).isEmpty();
+        assertThat(output.getAll()).contains("구간 요약 실패").doesNotContain("극비 회의 내용");
+    }
+
+    @Test
+    @DisplayName("AI가 null 응답을 줘도 예외로 터지지 않고 저장 없이 멈춘다")
+    void nullResponseStopsWithoutSaving() {
+        sentence(1, 1_000, "발언");
+        given(llm.updateRollingSummary(any(), any())).willReturn("null");
+
+        assertThat(service.summarizeCompletedSegments(NOTE_ID, 3 * MINUTE)).isZero();
+        assertThat(summaries.findByNoteIdOrderBySeq(NOTE_ID)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("AI가 200자를 넘는 주제를 줘도 잘라서 저장하고, 뒤 구간도 계속 만든다")
+    void longTopicIsTruncated() {
+        sentence(1, 1_000, "첫 구간");
+        sentence(2, 3 * MINUTE + 1_000, "둘째 구간");
+        given(llm.updateRollingSummary(any(), any()))
+                .willReturn("{\"topic\":\"" + "가".repeat(198) + "😀😀😀\",\"content\":\"요약\"}");
+
+        int created = service.summarizeCompletedSegments(NOTE_ID, 6 * MINUTE);
+
+        assertThat(created).isEqualTo(2);
+        List<SegmentSummary> saved = summaries.findByNoteIdOrderBySeq(NOTE_ID);
+        // 198자 + 이모지 한 개(2칸) = 200칸. 다음 이모지는 잘린다.
+        assertThat(saved.get(0).getTopic()).isEqualTo("가".repeat(198) + "😀");
     }
 
     @Test

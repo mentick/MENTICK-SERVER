@@ -1,6 +1,7 @@
 package com.mentick.core.segment;
 
 import com.mentick.common.port.LlmClient;
+import com.mentick.core.text.Texts;
 import com.mentick.storage.summary.SegmentStatus;
 import com.mentick.storage.summary.SegmentSummary;
 import com.mentick.storage.summary.SegmentSummaryRepository;
@@ -21,6 +22,8 @@ import tools.jackson.databind.json.JsonMapper;
 @Slf4j
 @Service
 public class SegmentSummaryService {
+
+    private static final int TOPIC_MAX = 200;
 
     private final TranscriptSentenceRepository sentenceRepository;
     private final SegmentSummaryRepository summaryRepository;
@@ -100,7 +103,9 @@ public class SegmentSummaryService {
                 .orElse(null);
         String answer = llmClient.updateRollingSummary(previous, transcript);
         Summary parsed = parse(answer);
-        return SegmentSummary.completed(noteId, seq, startMs, endMs, parsed.topic(), parsed.content());
+        // topic은 VARCHAR(200)이라, 넘치면 저장이 실패해 이 구간에서 계속 멈추게 된다. 저장 전에 자른다.
+        return SegmentSummary.completed(noteId, seq, startMs, endMs,
+                Texts.truncate(parsed.topic(), TOPIC_MAX), parsed.content());
     }
 
     private String joinContent(List<TranscriptSentence> sentences) {
@@ -121,8 +126,14 @@ public class SegmentSummaryService {
 
     // AI 응답 형식: {"topic": "...", "content": "..."}. 형식 검증과 재시도는 #30에서 다룬다.
     private Summary parse(String answer) {
-        Summary parsed = jsonMapper.readValue(answer, Summary.class);
-        if (parsed.content() == null || parsed.content().isBlank()) {
+        Summary parsed;
+        try {
+            parsed = jsonMapper.readValue(answer, Summary.class);
+        } catch (RuntimeException e) {
+            // 원인 예외에는 AI 응답 일부가 들어 있을 수 있어 로그로 새지 않도록 메시지만 새로 만든다. (FinalSummaryJobHandler와 같은 정책)
+            throw new IllegalStateException("구간 요약 응답을 읽지 못했다");
+        }
+        if (parsed == null || parsed.content() == null || parsed.content().isBlank()) {
             throw new IllegalStateException("구간 요약 응답에 content가 없다");
         }
         return parsed;

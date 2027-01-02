@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.willAnswer;
 import static org.mockito.BDDMockito.willReturn;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -221,6 +222,35 @@ class FinalSummaryJobHandlerTest {
         verify(llm, never()).extractTasks(any(), any());
         assertThat(count("summary_items")).isZero();
         assertThat(count("tasks")).isZero();
+    }
+
+    @Test
+    @DisplayName("AI를 기다리는 사이 다른 실행이 먼저 완료했다면 그 결과를 덮어쓰지 않는다")
+    void doesNotOverwriteWhenAnotherRunCompletedFirst() {
+        willAnswer(invocation -> {
+            jdbc.update("UPDATE notes SET summary_status = 'COMPLETED' WHERE id = ?", NOTE_ID);
+            return TASKS;
+        }).given(llm).extractTasks(any(), any());
+
+        handler.handle(PAYLOAD);
+
+        // 한 줄 요약은 이미 저장했지만, 마지막 저장은 COMPLETED를 보고 건너뛴다.
+        assertThat(items("POINT")).isEmpty();
+        assertThat(count("tasks")).isZero();
+    }
+
+    @Test
+    @DisplayName("다른 실행이 한 줄 요약을 바꿔 놓아도, 완료할 때 같은 응답의 한 줄 요약으로 맞춘다")
+    void finalSaveRewritesHeadlineFromSameResponse() {
+        willAnswer(invocation -> {
+            jdbc.update("UPDATE summary_items SET content = '다른 실행의 한 줄 요약' WHERE kind = 'HEADLINE'");
+            return TASKS;
+        }).given(llm).extractTasks(any(), any());
+
+        handler.handle(PAYLOAD);
+
+        assertThat(items("HEADLINE")).containsExactly("출시일을 1월 9일로 확정했다");
+        assertThat(items("POINT")).containsExactly("출시는 1월 9일", "금요일까지 점검");
     }
 
     @Test
