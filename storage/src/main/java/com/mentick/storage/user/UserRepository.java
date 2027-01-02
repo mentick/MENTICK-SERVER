@@ -41,4 +41,7 @@ public interface UserRepository extends JpaRepository<User, Long> {
             update User u set u.deletedAt = null, u.updatedAt = :updatedAt
             where u.id = :id and (u.deletedAt is null or u.deletedAt > :expiredBefore)""")
     int restore(Long id, Instant expiredBefore, Instant updatedAt);
+
+    @Query("select u.id from User u where u.deletedAt <= :expiredBefore")
+    List<Long> findExpiredIds(Instant expiredBefore);
 }
