@@ -16,6 +16,8 @@ server:
 mentick:
   web:
     base-url: ${WEB_BASE_URL:http://localhost:5173}
+  realtime:
+    ws-url: ${REALTIME_WS_URL:ws://localhost:8081/ws/recording}
   auth:
     email-login:
       enabled: true

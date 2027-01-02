@@ -467,6 +467,7 @@ class SessionLoginTest {
         settings.put("DB_PASSWORD", postgres.getPassword());
         if (!profile.equals("local")) {
             settings.put("WEB_BASE_URL", "https://app.example.com");
+            settings.put("REALTIME_WS_URL", "wss://rt.example.com/ws/recording");
         }
         String[] args = settings.entrySet().stream()
                 .map(setting -> "--" + setting.getKey() + "=" + setting.getValue()).toArray(String[]::new);
