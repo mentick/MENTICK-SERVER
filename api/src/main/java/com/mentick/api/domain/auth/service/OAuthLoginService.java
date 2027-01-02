@@ -31,11 +31,12 @@ public class OAuthLoginService {
         }
         // 이메일은 바뀔 수 있으므로 구글이 준 사용자 ID로 회원을 찾는다.
         User user = findUser(googleUser).orElseGet(() -> register(googleUser));
-        if (user.getDeletedAt() != null) {
+        boolean restored = user.getDeletedAt() != null;
+        if (restored) {
             restore(user);
         }
         refreshProfileImage(user, googleUser.getPicture());
-        return new LoginResult(user.getId(), consentService.isConsentRequired(user.getId()));
+        return new LoginResult(user.getId(), consentService.isConsentRequired(user.getId()), restored);
     }
 
     private void restore(User user) {
@@ -92,6 +93,6 @@ public class OAuthLoginService {
         return name.length() > MAX_NAME_LENGTH ? name.substring(0, MAX_NAME_LENGTH) : name;
     }
 
-    public record LoginResult(Long userId, boolean consentRequired) {
+    public record LoginResult(Long userId, boolean consentRequired, boolean restored) {
     }
 }

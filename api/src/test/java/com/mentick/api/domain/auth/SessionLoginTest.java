@@ -403,6 +403,28 @@ class SessionLoginTest {
     }
 
     @Test
+    @DisplayName("복구하면 탈퇴할 때 지우지 못한 세션도 쓸 수 없고, 그 세션의 브라우저로 로그인해도 새 세션을 받는다")
+    void restoreEndsRemainingSessions() throws Exception {
+        loginWithGoogle();
+        post(CONSENTS, CONSENTS_BODY);
+        String otherDevice = cookies.get("SESSION");
+        cookies.clear();
+        loginWithGoogle();
+        String thisDevice = cookies.get("SESSION");
+        jdbc.update("UPDATE users SET deleted_at = now()");
+
+        loginWithGoogle();
+        get(ME);
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(count("spring_session")).isEqualTo(1);
+        for (String session : new String[]{otherDevice, thisDevice}) {
+            cookies.put("SESSION", session);
+            get(ME);
+            assertUnauthorized();
+        }
+    }
+
+    @Test
     @DisplayName("로그인하지 않은 요청은 401이고 세션을 만들지 않는다")
     void anonymous() throws Exception {
         get(ME);

@@ -3,6 +3,7 @@ package com.mentick.api.domain.user.service;
 import com.mentick.api.domain.note.exception.NoteErrorCode;
 import com.mentick.api.domain.note.service.NoteService;
 import com.mentick.api.domain.user.dto.MyInfoResponse;
+import com.mentick.api.global.security.LoginSessionManager;
 import com.mentick.common.exception.CommonErrorCode;
 import com.mentick.common.exception.CustomException;
 import com.mentick.core.usage.UsageService;
@@ -12,8 +13,6 @@ import com.mentick.storage.user.User;
 import com.mentick.storage.user.UserRepository;
 import java.time.Instant;
 import lombok.RequiredArgsConstructor;
-import org.springframework.session.FindByIndexNameSessionRepository;
-import org.springframework.session.Session;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -26,7 +25,7 @@ public class UserService {
     private final UsageService usageService;
     private final NoteRepository noteRepository;
     private final NoteService noteService;
-    private final FindByIndexNameSessionRepository<? extends Session> sessionRepository;
+    private final LoginSessionManager loginSessionManager;
 
     public MyInfoResponse getMyInfo(Long userId) {
         User user = userRepository.findById(userId)
@@ -45,7 +44,7 @@ public class UserService {
             throw new CustomException(NoteErrorCode.RECORDING_IN_PROGRESS, "녹음을 먼저 종료해 주세요.");
         }
         user.withdraw(Instant.now());
-        sessionRepository.findByPrincipalName(userId.toString()).keySet().forEach(sessionRepository::deleteById);
+        loginSessionManager.endAll(userId);
     }
 
     // 삭제 대상을 조회한 뒤 복구됐을 수 있으므로 회원을 잠그고 다시 확인한다.
