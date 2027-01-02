@@ -67,6 +67,10 @@ public class Note extends BaseTimeEntity {
     @Column(nullable = false)
     private Instant recordedAt;
 
+    // 합친 녹음 파일의 S3 위치
+    @Column(length = 500)
+    private String audioKey;
+
     public boolean isRecording() {
         return recordingState != RecordingState.STOPPED;
     }

@@ -1,10 +1,12 @@
 package com.mentick.storage.note;
 
+import jakarta.persistence.LockModeType;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 
@@ -23,6 +25,10 @@ public interface NoteRepository extends JpaRepository<Note, Long> {
     List<Note> findLatestAfter(Long userId, Instant recordedAt, Long id, Limit limit);
 
     Optional<Note> findByIdAndUserId(Long id, Long userId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select n from Note n where n.id = :id and n.user.id = :userId")
+    Optional<Note> findByIdAndUserIdForUpdate(Long id, Long userId);
 
     @Query(value = """
             SELECT content FROM summary_items
