@@ -36,7 +36,9 @@ public class RecordingService {
     @Transactional
     public StartRecordingResponse start(Long userId) {
         // 같은 회원의 동시 요청을 차례로 처리해, 중복 녹음과 같은 번호의 제목을 막는다.
+        // 잠금을 기다리는 사이에 탈퇴했을 수 있어 여기서 다시 확인한다.
         User user = userRepository.findByIdForUpdate(userId)
+                .filter(found -> found.getDeletedAt() == null)
                 .orElseThrow(() -> new CustomException(CommonErrorCode.UNAUTHORIZED));
         if (noteRepository.existsByUserIdAndRecordingStateNot(userId, RecordingState.STOPPED)) {
             throw new CustomException(NoteErrorCode.RECORDING_ALREADY_IN_PROGRESS);

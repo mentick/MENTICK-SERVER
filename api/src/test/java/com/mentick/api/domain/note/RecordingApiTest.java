@@ -143,6 +143,15 @@ class RecordingApiTest {
     }
 
     @Test
+    @DisplayName("탈퇴한 회원은 401이고 노트를 만들지 않는다")
+    void withdrawn() throws Exception {
+        jdbc.update("UPDATE users SET deleted_at = now()");
+
+        startRecording().andExpect(status().isUnauthorized());
+        assertThat(noteCount()).isZero();
+    }
+
+    @Test
     @DisplayName("제목 번호는 오늘 녹음한 노트만 센다")
     void titleNumber() throws Exception {
         Instant now = Instant.now();

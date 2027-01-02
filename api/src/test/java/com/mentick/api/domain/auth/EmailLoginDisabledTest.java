@@ -23,7 +23,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 @WebMvcTest(controllers = {AuthController.class, EmailAuthController.class},
-        properties = "WEB_BASE_URL=https://app.example.com")
+        properties = {"WEB_BASE_URL=https://app.example.com", "REALTIME_WS_URL=wss://rt.example.com/ws/recording"})
 @ActiveProfiles("prod")
 @ImportSecurity
 class EmailLoginDisabledTest {
