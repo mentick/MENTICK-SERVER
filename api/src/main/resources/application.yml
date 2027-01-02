@@ -47,6 +47,10 @@ springdoc:
       enabled: true
 
 mentick:
+  job:
+    worker:
+      enabled: true
+      poll-interval: 1s
   web:
     base-url: ${WEB_BASE_URL}
     start-path: /sign-in
@@ -74,6 +78,8 @@ mentick:
       enabled: true
       region: ${AWS_REGION:ap-northeast-2}
       bucket: ${S3_BUCKET:}
+    pgjob:
+      enabled: true
 
 management:
   endpoints:
