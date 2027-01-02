@@ -6,6 +6,7 @@ import com.mentick.common.exception.CustomException;
 import com.mentick.storage.user.AuthProviderType;
 import com.mentick.storage.user.User;
 import com.mentick.storage.user.UserRepository;
+import java.time.Instant;
 import java.util.Locale;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
@@ -33,7 +34,15 @@ public class OAuthLoginService {
         if (user.getDeletedAt() != null) {
             throw new CustomException(AuthErrorCode.WITHDRAWN_USER);
         }
+        refreshProfileImage(user, googleUser.getPicture());
         return new LoginResult(user.getId(), consentService.isConsentRequired(user.getId()));
+    }
+
+    // 구글이 이미지를 항상 보내 주지는 않으므로, 없으면 저장한 주소를 유지한다.
+    private void refreshProfileImage(User user, String picture) {
+        if (picture != null && !picture.equals(user.getProfileImageUrl())) {
+            userRepository.updateProfileImageUrl(user.getId(), picture, Instant.now());
+        }
     }
 
     private User register(OidcUser googleUser) {
@@ -43,8 +52,8 @@ public class OAuthLoginService {
             return requireSameUser(emailOwner.get(), googleUser);
         }
         try {
-            return userRepository.saveAndFlush(
-                    User.createWithGoogle(googleUser.getSubject(), email, nameOf(googleUser, email)));
+            return userRepository.saveAndFlush(User.createWithGoogle(
+                    googleUser.getSubject(), email, nameOf(googleUser, email), googleUser.getPicture()));
         } catch (DataIntegrityViolationException e) {
             // 동시에 가입해 유니크 제약에 걸리면 먼저 만들어진 회원을 찾는다.
             User winner = findUser(googleUser)

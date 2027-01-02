@@ -118,6 +118,21 @@ class SessionLoginTest {
     }
 
     @Test
+    @DisplayName("다시 로그인하면 바뀐 구글 프로필 이미지가 내 정보에 보인다")
+    void profileImage() throws Exception {
+        google.claims.put("picture", "https://example.com/old.png");
+        loginWithGoogle();
+        post(CONSENTS, CONSENTS_BODY);
+        get("/api/v1/users/me");
+        assertThat(response.body()).contains("\"profileImageUrl\":\"https://example.com/old.png\"");
+
+        google.claims.put("picture", "https://example.com/new.png");
+        loginWithGoogle();
+        get("/api/v1/users/me");
+        assertThat(response.body()).contains("\"profileImageUrl\":\"https://example.com/new.png\"");
+    }
+
+    @Test
     @DisplayName("기존 회원은 전체 노트로 이동하고, 로그인할 때 세션 id와 CSRF 토큰이 바뀐다")
     void existingUser() throws Exception {
         loginWithGoogle();
@@ -251,7 +266,7 @@ class SessionLoginTest {
         assertThat(location()).doesNotContain("gmail");
 
         jdbc.update("DELETE FROM users");
-        userRepository.save(User.createWithGoogle("other-sub", "mentick@gmail.com", "다른 회원"));
+        userRepository.save(User.createWithGoogle("other-sub", "mentick@gmail.com", "다른 회원", null));
         loginWithGoogle();
         assertLoginFailed("EMAIL_ALREADY_EXISTS");
 

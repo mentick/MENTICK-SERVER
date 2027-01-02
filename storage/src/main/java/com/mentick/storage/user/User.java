@@ -40,6 +40,8 @@ public class User extends BaseTimeEntity {
     @Column(length = 100)
     private String name;
 
+    private String profileImageUrl;
+
     private Instant deletedAt;
 
     public static User createWithEmail(String email, String passwordHash, String name) {
@@ -52,12 +54,13 @@ public class User extends BaseTimeEntity {
         return user;
     }
 
-    public static User createWithGoogle(String subject, String email, String name) {
+    public static User createWithGoogle(String subject, String email, String name, String profileImageUrl) {
         User user = new User();
         user.provider = AuthProviderType.GOOGLE;
         user.providerSubject = subject;
         user.email = email;
         user.name = name;
+        user.profileImageUrl = profileImageUrl;
         return user;
     }
 }

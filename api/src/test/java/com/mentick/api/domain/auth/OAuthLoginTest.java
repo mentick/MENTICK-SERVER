@@ -3,10 +3,12 @@ package com.mentick.api.domain.auth;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
 import com.mentick.api.domain.auth.exception.AuthErrorCode;
@@ -45,7 +47,8 @@ import org.springframework.test.util.ReflectionTestUtils;
 class OAuthLoginTest {
 
     private final Map<String, Object> claims = new HashMap<>(Map.of(
-            "sub", "google-sub", "email", "Mentick@gmail.com", "email_verified", true, "name", "멘틱"));
+            "sub", "google-sub", "email", "Mentick@gmail.com", "email_verified", true, "name", "멘틱",
+            "picture", "https://example.com/new.png"));
 
     @Mock UserRepository userRepository;
     @Mock UserConsentRepository userConsentRepository;
@@ -67,6 +70,7 @@ class OAuthLoginTest {
         assertThat(saved.getProviderSubject()).isEqualTo("google-sub");
         assertThat(saved.getEmail()).isEqualTo("mentick@gmail.com");
         assertThat(saved.getName()).isEqualTo("멘틱");
+        assertThat(saved.getProfileImageUrl()).isEqualTo("https://example.com/new.png");
         assertThat(saved.getPasswordHash()).isNull();
     }
 
@@ -90,6 +94,20 @@ class OAuthLoginTest {
 
         assertThat(login()).isEqualTo(new LoginResult(7L, false));
         verify(userRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    @DisplayName("로그인할 때 프로필 이미지가 바뀌었으면 저장하고, 같거나 구글이 보내지 않으면 그대로 둔다")
+    void profileImage() {
+        User user = givenExistingGoogleUser();
+        login();
+        verify(userRepository).updateProfileImageUrl(eq(7L), eq("https://example.com/new.png"), any());
+
+        ReflectionTestUtils.setField(user, "profileImageUrl", "https://example.com/new.png");
+        login();
+        claims.remove("picture");
+        login();
+        verify(userRepository, times(1)).updateProfileImageUrl(any(), any(), any());
     }
 
     @Test
@@ -127,7 +145,7 @@ class OAuthLoginTest {
     @Test
     @DisplayName("같은 이메일을 다른 구글 계정이 쓰고 있으면 거부한다")
     void emailUsedByOtherGoogleUser() {
-        User other = withId(User.createWithGoogle("other-sub", "mentick@gmail.com", "다른 회원"));
+        User other = withId(User.createWithGoogle("other-sub", "mentick@gmail.com", "다른 회원", null));
         given(userRepository.findByEmail("mentick@gmail.com")).willReturn(Optional.of(other));
 
         assertRejected(AuthErrorCode.EMAIL_ALREADY_EXISTS);
@@ -181,7 +199,7 @@ class OAuthLoginTest {
     }
 
     private static User googleUser() {
-        return withId(User.createWithGoogle("google-sub", "mentick@gmail.com", "멘틱"));
+        return withId(User.createWithGoogle("google-sub", "mentick@gmail.com", "멘틱", null));
     }
 
     private static User withId(User user) {

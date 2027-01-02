@@ -61,7 +61,7 @@ class UsageServiceTest {
     void setUp() {
         jdbc.update("DELETE FROM notes");
         jdbc.update("DELETE FROM users");
-        userId = userRepository.save(User.createWithGoogle("sub", "mentick@gmail.com", "멘틱")).getId();
+        userId = userRepository.save(User.createWithGoogle("sub", "mentick@gmail.com", "멘틱", null)).getId();
         given(clock.instant()).willReturn(JANUARY);
     }
 
@@ -153,7 +153,7 @@ class UsageServiceTest {
     @Test
     @DisplayName("첫 차감부터 노트 주인의 사용량만 줄어든다")
     void chargeNoteOwner() {
-        Long otherId = userRepository.save(User.createWithGoogle("other", "other@gmail.com", "다른")).getId();
+        Long otherId = userRepository.save(User.createWithGoogle("other", "other@gmail.com", "다른", null)).getId();
         createNotes(1);
 
         charge(1L, 1_000);
