@@ -1,0 +1,4 @@
+# 이미지에는 미리 빌드한 jar만 들어간다.
+*
+!api/build/libs/*.jar
+!realtime/build/libs/*.jar
