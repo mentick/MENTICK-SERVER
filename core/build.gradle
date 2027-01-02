@@ -2,4 +2,5 @@ dependencies {
     api project(':common')
     implementation project(':storage')
     implementation 'org.springframework.boot:spring-boot-starter'
+    implementation 'tools.jackson.core:jackson-databind'
 }
