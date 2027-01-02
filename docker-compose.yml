@@ -12,5 +12,28 @@ services:
     volumes:
       - mentick-postgres-data:/var/lib/postgresql/data
 
+  # 로컬에서만 쓰는 S3. 접속 값은 application-local.yml과 같아야 한다.
+  seaweedfs:
+    image: chrislusf/seaweedfs:4.57
+    container_name: mentick-seaweedfs
+    command:
+      - mini
+      - -dir=/data
+      - -bucket=mentick-local
+      # 웹이 업로드 주소로 파일을 직접 올릴 수 있게 한다.
+      - -s3.allowedOrigins=http://localhost:5173
+      - -admin.ui=false
+      - -webdav=false
+      - -s3.port.iceberg=0
+      - -s3.port.lance=0
+    environment:
+      AWS_ACCESS_KEY_ID: mentick
+      AWS_SECRET_ACCESS_KEY: mentick-local-secret
+    ports:
+      - "127.0.0.1:8333:8333"
+    volumes:
+      - mentick-seaweedfs-data:/data
+
 volumes:
   mentick-postgres-data:
+  mentick-seaweedfs-data:
