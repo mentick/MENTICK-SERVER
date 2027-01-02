@@ -1,5 +1,6 @@
 package com.mentick.common.port;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -16,7 +17,17 @@ public interface JobQueue {
     // 실행 마감이 지나 다른 워커가 같은 작업을 다시 가져갔다면, 늦게 끝난 옛 시도의 결과는 무시한다.
     void complete(Job job);
 
-    void fail(Job job, String error);
+    // 시도가 남았으면 PENDING으로 돌리고, 다 썼으면 FAILED로 끝낸다.
+    // 이번 호출로 최종 실패(FAILED)가 됐으면 true. 재시도 예정이거나 옛 시도의 결과라 무시했으면 false.
+    boolean fail(Job job, String error);
+
+    // 다시 실행해도 같은 결과일 오류(잘못된 요청 등)는 시도가 남았어도 바로 FAILED로 끝낸다. 유효한 시도일 때만 반영한다.
+    // 이번 호출로 FAILED가 됐으면 true.
+    boolean failPermanently(Job job, String error);
+
+    // 실행 마감이 지났고 시도도 다 쓴 RUNNING 작업(서버가 죽은 경우 등)을 FAILED로 바꾸고 그 목록을 돌려준다.
+    // 호출한 쪽이 최종 실패 처리(노트 상태 변경 등)를 할 수 있도록, poll과 분리했다.
+    List<Job> failExpired();
 
     enum JobStatus {
         PENDING, RUNNING, COMPLETED, FAILED

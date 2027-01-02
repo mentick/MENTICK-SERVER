@@ -2,6 +2,8 @@ package com.mentick.api.domain.job;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.mentick.common.exception.CommonErrorCode;
+import com.mentick.common.exception.CustomException;
 import com.mentick.common.port.JobQueue;
 import com.mentick.common.port.JobQueue.EnqueueResult;
 import com.mentick.common.port.JobQueue.Job;
@@ -55,6 +57,8 @@ class JobQueueTest {
     static class CountingHandler implements JobHandler {
 
         final AtomicInteger calls = new AtomicInteger();
+        volatile RuntimeException failure;
+        final List<String> failedPayloads = new java.util.concurrent.CopyOnWriteArrayList<>();
 
         @Override
         public JobType type() {
@@ -64,6 +68,14 @@ class JobQueueTest {
         @Override
         public void handle(String payloadJson) {
             calls.incrementAndGet();
+            if (failure != null) {
+                throw failure;
+            }
+        }
+
+        @Override
+        public void onFailed(String payloadJson) {
+            failedPayloads.add(payloadJson);
         }
     }
 
@@ -80,6 +92,8 @@ class JobQueueTest {
     void clean() {
         jdbc.update("DELETE FROM jobs");
         handler.calls.set(0);
+        handler.failure = null;
+        handler.failedPayloads.clear();
     }
 
     @Test
@@ -188,6 +202,73 @@ class JobQueueTest {
         // 시도 번호는 되돌리지 않고 이어서 센다 (옛 시도와 번호가 겹치지 않게)
         Job rerun = queue.poll().orElseThrow();
         assertThat(rerun.attempts()).isEqualTo(max + 1);
+    }
+
+    @Test
+    @DisplayName("재시도 불가 오류는 시도가 남았어도 바로 FAILED가 되고, 다시 요청하면 새로 4번 시도한다")
+    void nonRetryableFailsImmediately() {
+        EnqueueResult result = queue.enqueue(TYPE, "note-9", "{}");
+        Job job = queue.poll().orElseThrow();
+
+        queue.failPermanently(job, "잘못된 요청");
+
+        assertThat(statusOf(result)).isEqualTo("FAILED");
+        assertThat(queue.poll()).as("남은 시도가 있어도 다시 꺼내지 않는다").isEmpty();
+
+        queue.enqueue(TYPE, "note-9", "{}");
+        Job rerun = queue.poll().orElseThrow();
+        assertThat(rerun.attempts()).isEqualTo(2);
+        queue.fail(rerun, "boom");
+        assertThat(statusOf(result)).as("재요청 뒤에는 다시 재시도 대상이다").isEqualTo("PENDING");
+    }
+
+    @Test
+    @DisplayName("워커는 재시도 불가 CustomException이면 1번만 실행하고, 일반 예외는 재시도한다")
+    void workerStopsOnNonRetryableOnly() {
+        handler.failure = new CustomException(CommonErrorCode.INVALID_REQUEST);
+        EnqueueResult invalid = queue.enqueue(TYPE, "note-10", "{}");
+        worker.runOnce();
+        assertThat(statusOf(invalid)).isEqualTo("FAILED");
+        assertThat(handler.calls).hasValue(1);
+        assertThat(handler.failedPayloads).as("최종 실패라서 핸들러에 알린다").hasSize(1);
+
+        handler.failure = new IllegalStateException("일시 오류");
+        EnqueueResult transientFailure = queue.enqueue(TYPE, "note-11", "{}");
+        worker.runOnce();
+        assertThat(statusOf(transientFailure)).isEqualTo("PENDING");
+        assertThat(handler.failedPayloads).as("재시도 예정이면 알리지 않는다").hasSize(1);
+    }
+
+    @Test
+    @DisplayName("시도를 모두 쓴 마지막 실패에서만 핸들러에 알린다")
+    void onFailedOnlyAfterLastAttempt() {
+        handler.failure = new IllegalStateException("일시 오류");
+        EnqueueResult result = queue.enqueue(TYPE, "note-12", "{\"noteId\":12}");
+
+        for (int attempt = 1; attempt <= 4; attempt++) {
+            worker.runOnce();
+            assertThat(handler.failedPayloads).hasSize(attempt < 4 ? 0 : 1);
+            if (attempt < 4) {
+                makeRunnableNow(result);
+            }
+        }
+        assertThat(statusOf(result)).isEqualTo("FAILED");
+        assertThat(handler.failedPayloads).containsExactly("{\"noteId\": 12}");
+    }
+
+    @Test
+    @DisplayName("서버가 죽어 마감이 지난 마지막 시도는 다음 실행 때 FAILED로 바꾸고 핸들러에 알린다")
+    void expiredLastAttemptNotifiesHandler() {
+        EnqueueResult result = queue.enqueue(TYPE, "note-13", "{\"noteId\":13}");
+        jdbc.update("UPDATE jobs SET max_attempts = 1 WHERE id = ?", result.jobId());
+        queue.poll().orElseThrow();
+        jdbc.update("UPDATE jobs SET locked_until = now() - interval '1 second' WHERE id = ?", result.jobId());
+
+        worker.runOnce();
+
+        assertThat(statusOf(result)).isEqualTo("FAILED");
+        assertThat(handler.failedPayloads).hasSize(1);
+        assertThat(handler.calls).as("다시 실행하지 않는다").hasValue(0);
     }
 
     @Test

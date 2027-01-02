@@ -48,6 +48,7 @@ public class PgJobQueue implements JobQueue {
             SET status = 'FAILED', locked_until = NULL, last_error = '실행 마감 시각을 넘겼고 시도 횟수를 모두 썼다',
                 updated_at = now()
             WHERE status = 'RUNNING' AND locked_until < now() AND attempts >= max_attempts
+            RETURNING id, type, payload::text AS payload, attempts
             """;
 
     // 한 문장으로 꺼내면서 RUNNING으로 바꾼다. SKIP LOCKED라서 동시에 꺼내는 워커끼리 같은 작업을 잡지 않는다.
@@ -79,6 +80,14 @@ public class PgJobQueue implements JobQueue {
                 run_after = CASE WHEN attempts >= max_attempts THEN run_after
                                  ELSE now() + (? * interval '1 second') END,
                 locked_until = NULL, last_error = ?, updated_at = now()
+            WHERE id = ? AND status = 'RUNNING' AND attempts = ?
+            RETURNING status
+            """;
+
+    // 시도 횟수와 상관없이 바로 FAILED로 끝낸다. 사용자가 다시 요청하면 enqueue가 새 실행 기회를 준다.
+    private static final String FAIL_PERMANENTLY = """
+            UPDATE jobs
+            SET status = 'FAILED', locked_until = NULL, last_error = ?, updated_at = now()
             WHERE id = ? AND status = 'RUNNING' AND attempts = ?
             """;
 
@@ -121,7 +130,6 @@ public class PgJobQueue implements JobQueue {
     @Override
     @Transactional
     public Optional<Job> poll() {
-        jdbc.update(FAIL_EXPIRED);
         return jdbc.query(CLAIM, JOB_MAPPER, properties.leaseSeconds()).stream().findFirst();
     }
 
@@ -135,9 +143,29 @@ public class PgJobQueue implements JobQueue {
 
     @Override
     @Transactional
-    public void fail(Job job, String error) {
-        if (jdbc.update(FAIL, properties.retryDelaySeconds(), error, job.id(), job.attempts()) == 0) {
+    public boolean fail(Job job, String error) {
+        List<String> statuses = jdbc.query(FAIL, (rs, i) -> rs.getString("status"),
+                properties.retryDelaySeconds(), error, job.id(), job.attempts());
+        if (statuses.isEmpty()) {
             log.warn("실패 결과를 버린다. 마감이 지나 다른 워커가 가져갔다: id={}, attempts={}", job.id(), job.attempts());
+            return false;
         }
+        return JobStatus.FAILED.name().equals(statuses.get(0));
+    }
+
+    @Override
+    @Transactional
+    public boolean failPermanently(Job job, String error) {
+        if (jdbc.update(FAIL_PERMANENTLY, error, job.id(), job.attempts()) == 0) {
+            log.warn("실패 결과를 버린다. 마감이 지나 다른 워커가 가져갔다: id={}, attempts={}", job.id(), job.attempts());
+            return false;
+        }
+        return true;
+    }
+
+    @Override
+    @Transactional
+    public List<Job> failExpired() {
+        return jdbc.query(FAIL_EXPIRED, JOB_MAPPER);
     }
 }

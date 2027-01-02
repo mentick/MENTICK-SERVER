@@ -1,5 +1,6 @@
 package com.mentick.core.job;
 
+import com.mentick.common.exception.CustomException;
 import com.mentick.common.port.JobQueue;
 import com.mentick.common.port.JobQueue.Job;
 import java.util.EnumMap;
@@ -26,6 +27,12 @@ public class JobWorker {
 
     // 작업 하나를 꺼내 실행한다. 처리할 작업이 있었으면 true.
     public boolean runOnce() {
+        jobQueue.failExpired().forEach(job -> {
+            log.error("작업 최종 실패(마감 초과, 시도 소진): id={}, type={}, attempts={}",
+                    job.id(), job.type(), job.attempts());
+            notifyFailed(job);
+        });
+
         Optional<Job> polled = jobQueue.poll();
         if (polled.isEmpty()) {
             return false;
@@ -34,11 +41,39 @@ public class JobWorker {
         try {
             handlerFor(job.type()).handle(job.payloadJson());
             jobQueue.complete(job);
+        } catch (CustomException e) {
+            if (e.getErrorCode().retryable()) {
+                retryOrGiveUp(job, e);
+            } else {
+                // 다시 실행해도 같은 오류라서 남은 시도를 쓰지 않는다. (AI 호출 비용 낭비 방지)
+                log.error("작업 최종 실패(재시도 불가): id={}, type={}, attempts={}, code={}",
+                        job.id(), job.type(), job.attempts(), e.getErrorCode().code(), e);
+                if (jobQueue.failPermanently(job, String.valueOf(e.getMessage()))) {
+                    notifyFailed(job);
+                }
+            }
         } catch (Exception e) {
-            log.warn("작업 실패: id={}, type={}, attempts={}", job.id(), job.type(), job.attempts(), e);
-            jobQueue.fail(job, String.valueOf(e.getMessage()));
+            retryOrGiveUp(job, e);
         }
         return true;
+    }
+
+    private void retryOrGiveUp(Job job, Exception e) {
+        if (jobQueue.fail(job, String.valueOf(e.getMessage()))) {
+            log.error("작업 최종 실패(시도 소진): id={}, type={}, attempts={}", job.id(), job.type(), job.attempts(), e);
+            notifyFailed(job);
+        } else {
+            log.warn("작업 실패, 재시도 예정: id={}, type={}, attempts={}", job.id(), job.type(), job.attempts(), e);
+        }
+    }
+
+    // 최종 실패를 핸들러에 알린다. 여기서 예외가 나도 워커는 멈추지 않는다.
+    private void notifyFailed(Job job) {
+        try {
+            handlerFor(job.type()).onFailed(job.payloadJson());
+        } catch (Exception e) {
+            log.error("최종 실패 처리 중 오류: id={}, type={}", job.id(), job.type(), e);
+        }
     }
 
     private JobHandler handlerFor(String type) {
