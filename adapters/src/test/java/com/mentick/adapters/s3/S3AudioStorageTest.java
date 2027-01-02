@@ -43,7 +43,8 @@ class S3AudioStorageTest {
     void setUp() {
         s3Client = mock(S3Client.class);
         S3Presigner presigner = mock(S3Presigner.class);
-        storage = new S3AudioStorage(s3Client, presigner, new S3Properties(BUCKET, "ap-northeast-2", null, false));
+        S3Properties properties = new S3Properties(BUCKET, "ap-northeast-2", null, false, null, null);
+        storage = new S3AudioStorage(s3Client, presigner, properties);
     }
 
     @Test
@@ -128,7 +129,7 @@ class S3AudioStorageTest {
     @DisplayName("버킷 설정이 없으면 S3를 호출하지 않는다")
     void failsWithoutBucket() {
         S3AudioStorage unconfigured = new S3AudioStorage(
-                s3Client, mock(S3Presigner.class), new S3Properties("", "ap-northeast-2", null, false));
+                s3Client, mock(S3Presigner.class), new S3Properties("", "ap-northeast-2", null, false, null, null));
 
         assertThatThrownBy(() -> unconfigured.delete("notes/01NOTE/merged.wav"))
                 .isInstanceOf(CustomException.class);
@@ -143,7 +144,7 @@ class S3AudioStorageTest {
                 .credentialsProvider(StaticCredentialsProvider.create(AwsBasicCredentials.create("test", "test")))
                 .build()) {
             S3AudioStorage signing = new S3AudioStorage(
-                    s3Client, presigner, new S3Properties(BUCKET, "ap-northeast-2", null, false));
+                    s3Client, presigner, new S3Properties(BUCKET, "ap-northeast-2", null, false, null, null));
 
             String upload = signing.createUploadUrl("notes/01NOTE/chunks/1.wav", Duration.ofMinutes(5));
             String download = signing.createDownloadUrl("notes/01NOTE/chunks/1.wav", Duration.ofMinutes(15));
