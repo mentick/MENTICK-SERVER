@@ -32,10 +32,17 @@ public class OAuthLoginService {
         // 이메일은 바뀔 수 있으므로 구글이 준 사용자 ID로 회원을 찾는다.
         User user = findUser(googleUser).orElseGet(() -> register(googleUser));
         if (user.getDeletedAt() != null) {
-            throw new CustomException(AuthErrorCode.WITHDRAWN_USER);
+            restore(user);
         }
         refreshProfileImage(user, googleUser.getPicture());
         return new LoginResult(user.getId(), consentService.isConsentRequired(user.getId()));
+    }
+
+    private void restore(User user) {
+        Instant now = Instant.now();
+        if (userRepository.restore(user.getId(), now.minus(User.WITHDRAWAL_RETENTION), now) == 0) {
+            throw new CustomException(AuthErrorCode.WITHDRAWN_USER);
+        }
     }
 
     // 구글이 이미지를 항상 보내 주지는 않으므로, 없으면 저장한 주소를 유지한다.
