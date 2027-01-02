@@ -3,6 +3,8 @@ package com.mentick.api.domain.job;
 import com.mentick.core.job.JobWorker;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.event.ContextClosedEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -16,6 +18,8 @@ public class JobWorkerScheduler {
     static final String SCHEDULER_NAME = "jobWorkerTaskScheduler";
 
     private final JobWorker jobWorker;
+    // 종료가 시작되면 새 작업을 꺼내지 않는다. 실행 중인 작업 하나만 마치고, 남은 작업은 PENDING으로 둔다.
+    private volatile boolean stopping;
 
     public JobWorkerScheduler(JobWorker jobWorker) {
         this.jobWorker = jobWorker;
@@ -36,8 +40,13 @@ public class JobWorkerScheduler {
 
     @Scheduled(scheduler = SCHEDULER_NAME, fixedDelayString = "${mentick.job.worker.poll-interval:1s}")
     public void run() {
-        while (jobWorker.runOnce()) {
+        while (!stopping && jobWorker.runOnce()) {
             // 큐가 빌 때까지 반복
         }
+    }
+
+    @EventListener(ContextClosedEvent.class)
+    void stopPolling() {
+        stopping = true;
     }
 }

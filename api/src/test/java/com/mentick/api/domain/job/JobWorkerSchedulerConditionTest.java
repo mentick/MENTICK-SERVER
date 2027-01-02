@@ -2,12 +2,19 @@ package com.mentick.api.domain.job;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import com.mentick.core.job.JobWorker;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.scheduling.annotation.EnableScheduling;
 
 class JobWorkerSchedulerConditionTest {
 
@@ -24,16 +31,43 @@ class JobWorkerSchedulerConditionTest {
     }
 
     @Test
-    @DisplayName("워커는 다른 예약 작업과 분리된 전용 스레드에서 실행된다")
-    void runsOnDedicatedThread() {
-        runner.withBean(JobWorker.class, () -> mock(JobWorker.class))
-                .withPropertyValues("mentick.job.worker.enabled=true", "mentick.adapters.pgjob.enabled=true")
+    @DisplayName("예약된 워커 실행이 다른 예약 작업과 분리된 전용 스레드(job-worker-)에서 돈다")
+    void scheduledRunUsesDedicatedThread() {
+        AtomicReference<String> threadName = new AtomicReference<>();
+        CountDownLatch called = new CountDownLatch(1);
+        JobWorker worker = mock(JobWorker.class);
+        when(worker.runOnce()).thenAnswer(invocation -> {
+            threadName.compareAndSet(null, Thread.currentThread().getName());
+            called.countDown();
+            return false;
+        });
+
+        runner.withUserConfiguration(SchedulingConfig.class)
+                .withBean(JobWorker.class, () -> worker)
+                .withPropertyValues("mentick.job.worker.enabled=true", "mentick.adapters.pgjob.enabled=true",
+                        "mentick.job.worker.poll-interval=50ms")
                 .run(context -> {
-                    ThreadPoolTaskScheduler scheduler = context.getBean(
-                            JobWorkerScheduler.SCHEDULER_NAME, ThreadPoolTaskScheduler.class);
-                    String threadName = scheduler.submit(() -> Thread.currentThread().getName()).get();
-                    assertThat(threadName).startsWith("job-worker-");
+                    assertThat(called.await(5, TimeUnit.SECONDS)).as("예약 실행이 돌았다").isTrue();
+                    assertThat(threadName.get()).startsWith("job-worker-");
                 });
+    }
+
+    @Test
+    @DisplayName("종료가 시작되면 큐에 작업이 남아 있어도 새 작업을 꺼내지 않는다")
+    void stopsPollingWhenClosing() {
+        JobWorker worker = mock(JobWorker.class);
+        when(worker.runOnce()).thenReturn(true);
+        JobWorkerScheduler scheduler = new JobWorkerScheduler(worker);
+
+        scheduler.stopPolling();
+        scheduler.run();
+
+        verify(worker, never()).runOnce();
+    }
+
+    @Configuration
+    @EnableScheduling
+    static class SchedulingConfig {
     }
 
     @Test

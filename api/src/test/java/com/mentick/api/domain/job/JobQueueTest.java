@@ -241,7 +241,7 @@ class JobQueueTest {
     }
 
     @Test
-    @DisplayName("handle()은 성공했는데 complete()가 실패해도 작업을 실패로 처리하지 않는다")
+    @DisplayName("handle()은 성공했는데 complete()가 계속 실패해도 핸들러를 다시 실행하거나 작업을 실패로 처리하지 않는다")
     void completeFailureDoesNotFailJob() {
         JobQueue failingComplete = org.mockito.Mockito.mock(JobQueue.class);
         Job job = new Job(java.util.UUID.randomUUID(), TYPE, "{}", 1);
@@ -252,12 +252,30 @@ class JobQueueTest {
 
         assertThat(isolated.runOnce()).isTrue();
 
+        org.mockito.Mockito.verify(failingComplete, org.mockito.Mockito.times(3)).complete(job);
         org.mockito.Mockito.verify(failingComplete, org.mockito.Mockito.never()).fail(
                 org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
         org.mockito.Mockito.verify(failingComplete, org.mockito.Mockito.never()).failPermanently(
                 org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
-        assertThat(handler.calls).hasValue(1);
+        assertThat(handler.calls).as("핸들러는 한 번만 실행한다").hasValue(1);
         assertThat(handler.failedPayloads).isEmpty();
+    }
+
+    @Test
+    @DisplayName("complete()가 일시적으로 실패하면 같은 시도의 완료 기록만 다시 시도해 성공시킨다")
+    void completeIsRetriedAfterTransientFailure() {
+        JobQueue flaky = org.mockito.Mockito.mock(JobQueue.class);
+        Job job = new Job(java.util.UUID.randomUUID(), TYPE, "{}", 1);
+        org.mockito.Mockito.when(flaky.failExpired()).thenReturn(List.of());
+        org.mockito.Mockito.when(flaky.poll()).thenReturn(Optional.of(job));
+        org.mockito.Mockito.doThrow(new IllegalStateException("일시 오류"))
+                .doNothing().when(flaky).complete(job);
+        JobWorker isolated = new JobWorker(flaky, List.of(handler));
+
+        isolated.runOnce();
+
+        org.mockito.Mockito.verify(flaky, org.mockito.Mockito.times(2)).complete(job);
+        assertThat(handler.calls).hasValue(1);
     }
 
     @Test

@@ -17,6 +17,9 @@ import org.springframework.stereotype.Component;
 @ConditionalOnProperty(prefix = "mentick.adapters.pgjob", name = "enabled", havingValue = "true")
 public class JobWorker {
 
+    private static final int COMPLETE_TRIES = 3;
+    private static final long COMPLETE_RETRY_DELAY_MS = 200;
+
     private final JobQueue jobQueue;
     private final Map<JobType, JobHandler> handlers = new EnumMap<>(JobType.class);
 
@@ -62,13 +65,36 @@ public class JobWorker {
         return true;
     }
 
-    // 완료 기록이 실패하면 작업은 RUNNING으로 남아 마감 뒤 다시 꺼내질 수 있다. 그래서 핸들러는 중복 실행돼도 안전해야 한다.
+    // 핸들러는 이미 성공했으므로 다시 실행하지 않고 같은 시도의 완료 기록만 몇 번 다시 시도한다. (일시적인 DB 오류 대비)
+    // 그래도 실패하면 작업은 RUNNING으로 남아 마감 뒤 처리된다. 기본 설정(시도 1번)에서는 FAILED가 되므로
+    // 핸들러의 onFailed는 이미 끝난 노트를 실패로 덮어쓰지 않아야 한다.
     private void completeOnly(Job job) {
+        for (int attempt = 1; attempt <= COMPLETE_TRIES; attempt++) {
+            try {
+                jobQueue.complete(job);
+                return;
+            } catch (Exception e) {
+                if (attempt == COMPLETE_TRIES) {
+                    log.error("작업은 끝났지만 완료 기록에 실패했다. 마감 뒤 실패로 기록될 수 있다: id={}, type={}, attempts={}",
+                            job.id(), job.type(), job.attempts(), e);
+                    return;
+                }
+                log.warn("완료 기록 실패, 다시 시도한다 ({}/{}): id={}", attempt, COMPLETE_TRIES, job.id(), e);
+                if (!pause(COMPLETE_RETRY_DELAY_MS * attempt)) {
+                    return;
+                }
+            }
+        }
+    }
+
+    // 쉬는 중 인터럽트(서버 종료)를 받으면 false
+    private boolean pause(long millis) {
         try {
-            jobQueue.complete(job);
-        } catch (Exception e) {
-            log.error("작업은 끝났지만 완료 기록에 실패했다. 마감 뒤 다시 실행될 수 있다: id={}, type={}, attempts={}",
-                    job.id(), job.type(), job.attempts(), e);
+            Thread.sleep(millis);
+            return true;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
         }
     }
 
