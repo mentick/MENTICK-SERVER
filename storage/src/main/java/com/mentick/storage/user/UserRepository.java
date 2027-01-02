@@ -1,11 +1,14 @@
 package com.mentick.storage.user;
 
 import jakarta.persistence.LockModeType;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.transaction.annotation.Transactional;
 
 public interface UserRepository extends JpaRepository<User, Long> {
 
@@ -24,4 +27,10 @@ public interface UserRepository extends JpaRepository<User, Long> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select u from User u where u.id = :id")
     Optional<User> findByIdForUpdate(Long id);
+
+    // 엔티티를 저장하면 그사이 바뀐 탈퇴 여부까지 예전 값으로 덮어쓸 수 있어 이미지 주소만 수정한다.
+    @Transactional
+    @Modifying
+    @Query("update User u set u.profileImageUrl = :profileImageUrl, u.updatedAt = :updatedAt where u.id = :id")
+    void updateProfileImageUrl(Long id, String profileImageUrl, Instant updatedAt);
 }

@@ -251,7 +251,7 @@ class SessionLoginTest {
         assertThat(location()).doesNotContain("gmail");
 
         jdbc.update("DELETE FROM users");
-        userRepository.save(User.createWithGoogle("other-sub", "mentick@gmail.com", "다른 회원"));
+        userRepository.save(User.createWithGoogle("other-sub", "mentick@gmail.com", "다른 회원", null));
         loginWithGoogle();
         assertLoginFailed("EMAIL_ALREADY_EXISTS");
 

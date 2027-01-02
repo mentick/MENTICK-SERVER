@@ -127,7 +127,7 @@ class UserConsentControllerTest {
 
     private void givenUser() {
         given(userRepository.findByIdForUpdate(7L))
-                .willReturn(Optional.of(User.createWithGoogle("google-sub", "mentick@gmail.com", "멘틱")));
+                .willReturn(Optional.of(User.createWithGoogle("google-sub", "mentick@gmail.com", "멘틱", null)));
     }
 
     private ResultActions send(String body) throws Exception {
