@@ -384,8 +384,7 @@ class SessionLoginTest {
         get(ME);
         String userId = response.body();
 
-        send(HttpRequest.newBuilder(uri("/api/v1/users/me"))
-                .header("X-XSRF-TOKEN", cookies.get("XSRF-TOKEN")).DELETE());
+        withdraw();
         assertThat(response.statusCode()).isEqualTo(200);
         assertThat(setCookie("SESSION")).contains("Max-Age=0");
         assertThat(count("spring_session")).isZero();
@@ -422,6 +421,18 @@ class SessionLoginTest {
             get(ME);
             assertUnauthorized();
         }
+    }
+
+    @Test
+    @DisplayName("약관에 동의하지 않은 회원도 탈퇴할 수 있지만, 내 정보는 조회할 수 없다")
+    void withdrawWithoutConsent() throws Exception {
+        loginWithGoogle();
+        get("/api/v1/users/me");
+        assertThat(response.statusCode()).isEqualTo(403);
+
+        withdraw();
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(userRepository.findByEmail("mentick@gmail.com").orElseThrow().getDeletedAt()).isNotNull();
     }
 
     @Test
@@ -563,6 +574,11 @@ class SessionLoginTest {
     private void assertUnauthorized() {
         assertThat(response.statusCode()).isEqualTo(401);
         assertThat(response.body()).contains("\"status\":401", "\"code\":\"UNAUTHORIZED\"");
+    }
+
+    private void withdraw() throws Exception {
+        send(HttpRequest.newBuilder(uri("/api/v1/users/me"))
+                .header("X-XSRF-TOKEN", cookies.get("XSRF-TOKEN")).DELETE());
     }
 
     private void get(String path) throws Exception {
