@@ -2,16 +2,21 @@ package com.mentick.api.domain.note.controller;
 
 import com.mentick.api.domain.note.dto.NoteDetailResponse;
 import com.mentick.api.domain.note.dto.NoteListResponse;
+import com.mentick.api.domain.note.dto.UpdateNoteTitleRequest;
+import com.mentick.api.domain.note.dto.UpdateNoteTitleResponse;
 import com.mentick.api.domain.note.service.NoteService;
 import com.mentick.common.response.ApiResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import java.security.Principal;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -37,6 +42,13 @@ public class NoteController {
     @GetMapping("/{noteId}")
     public ApiResponse<NoteDetailResponse> getNote(Principal principal, @PathVariable Long noteId) {
         return ApiResponse.success(noteService.getNote(userId(principal), noteId));
+    }
+
+    @Operation(summary = "노트 제목 수정", description = "사용자가 고친 제목은 자동으로 만든 제목으로 바뀌지 않습니다.")
+    @PatchMapping("/{noteId}")
+    public ApiResponse<UpdateNoteTitleResponse> updateTitle(
+            Principal principal, @PathVariable Long noteId, @RequestBody @Valid UpdateNoteTitleRequest request) {
+        return ApiResponse.success(noteService.updateTitle(userId(principal), noteId, request.title()));
     }
 
     private static Long userId(Principal principal) {
