@@ -12,9 +12,12 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.autoconfigure.AutoConfigurations;
+import org.springframework.boot.autoconfigure.task.TaskSchedulingAutoConfiguration;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.scheduling.annotation.EnableScheduling;
+import org.springframework.scheduling.annotation.Scheduled;
 
 class JobWorkerSchedulerConditionTest {
 
@@ -50,6 +53,46 @@ class JobWorkerSchedulerConditionTest {
                     assertThat(called.await(5, TimeUnit.SECONDS)).as("예약 실행이 돌았다").isTrue();
                     assertThat(threadName.get()).startsWith("job-worker-");
                 });
+    }
+
+    @Test
+    @DisplayName("워커가 오래 걸려도 다른 예약 작업은 기본 스케줄러에서 따로 실행된다")
+    void otherScheduledTasksAreNotBlocked() {
+        CountDownLatch workerStarted = new CountDownLatch(1);
+        CountDownLatch releaseWorker = new CountDownLatch(1);
+        JobWorker worker = mock(JobWorker.class);
+        when(worker.runOnce()).thenAnswer(invocation -> {
+            workerStarted.countDown();
+            releaseWorker.await(10, TimeUnit.SECONDS);
+            return false;
+        });
+        OtherScheduledTask.ran = new CountDownLatch(1);
+
+        new ApplicationContextRunner()
+                .withConfiguration(AutoConfigurations.of(TaskSchedulingAutoConfiguration.class))
+                .withUserConfiguration(JobWorkerScheduler.class, SchedulingConfig.class, OtherScheduledTask.class)
+                .withBean(JobWorker.class, () -> worker)
+                .withPropertyValues("mentick.job.worker.enabled=true", "mentick.adapters.pgjob.enabled=true",
+                        "mentick.job.worker.poll-interval=50ms")
+                .run(context -> {
+                    try {
+                        assertThat(workerStarted.await(5, TimeUnit.SECONDS)).as("워커가 작업 중이다").isTrue();
+                        assertThat(OtherScheduledTask.ran.await(5, TimeUnit.SECONDS))
+                                .as("워커가 작업하는 동안에도 다른 예약 작업이 실행된다").isTrue();
+                    } finally {
+                        releaseWorker.countDown();
+                    }
+                });
+    }
+
+    static class OtherScheduledTask {
+
+        static volatile CountDownLatch ran = new CountDownLatch(1);
+
+        @Scheduled(fixedDelay = 50)
+        void run() {
+            ran.countDown();
+        }
     }
 
     @Test

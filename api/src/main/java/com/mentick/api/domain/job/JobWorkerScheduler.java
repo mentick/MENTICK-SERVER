@@ -27,12 +27,15 @@ public class JobWorkerScheduler {
 
     // 긴 AI 호출이 다른 @Scheduled 작업을 막지 않도록 워커만 쓰는 스레드를 따로 둔다.
     // 스레드가 1개라서 이 앱 안에서는 작업을 한 번에 하나씩 실행한다.
-    @Bean(SCHEDULER_NAME)
+    // defaultCandidate=false: 이 빈을 기본 스케줄러로 보지 않게 해서, Spring Boot가 다른 @Scheduled용 기본 스케줄러를
+    // 따로 만들도록 한다. (없으면 다른 예약 작업도 이 스레드를 같이 쓰게 된다)
+    @Bean(name = SCHEDULER_NAME, defaultCandidate = false)
     ThreadPoolTaskScheduler jobWorkerTaskScheduler() {
         ThreadPoolTaskScheduler scheduler = new ThreadPoolTaskScheduler();
         scheduler.setPoolSize(1);
         scheduler.setThreadNamePrefix("job-worker-");
-        // 종료할 때 실행 중인 작업이 끝나길 기다린다. 마감(300초)보다 짧게 기다리고, 넘기면 다음 서버가 되살린다.
+        // 종료할 때 실행 중인 작업이 끝나길 기다린다. 30초를 넘기면 강제로 끊고, 끊긴 작업은 마감(300초) 뒤에
+        // 시도 횟수가 남아 있으면 다시 실행되고, 기본 설정(시도 1번)에서는 FAILED로 끝난다. (사용자가 다시 시도하면 새로 실행)
         scheduler.setWaitForTasksToCompleteOnShutdown(true);
         scheduler.setAwaitTerminationSeconds(30);
         return scheduler;
