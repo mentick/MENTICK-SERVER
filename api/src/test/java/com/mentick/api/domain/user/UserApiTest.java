@@ -1,6 +1,7 @@
 package com.mentick.api.domain.user;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.never;
@@ -19,6 +20,7 @@ import java.time.YearMonth;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -32,6 +34,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -53,6 +56,7 @@ class UserApiTest {
     @Autowired UserController userController;
     @Autowired WithdrawnUserCleaner withdrawnUserCleaner;
     @Autowired JdbcTemplate jdbc;
+    @Autowired TransactionTemplate transaction;
     @MockitoBean AudioStorage audioStorage;
     MockMvc mockMvc;
 
@@ -174,6 +178,26 @@ class UserApiTest {
 
         withdrawnUserCleaner.deleteExpiredUsers();
         assertThat(ids("users")).isEmpty();
+    }
+
+    @Test
+    @DisplayName("삭제 대상을 조회한 뒤 복구된 회원은 노트까지 그대로 남는다")
+    void deleteExpiredUsersWhileRestoring() {
+        insertNote(10, ME, "STOPPED");
+        jdbc.update("UPDATE users SET deleted_at = now() - interval '31 days' WHERE id = ?", ME);
+
+        CompletableFuture<Void> cleaning = transaction.execute(status -> {
+            jdbc.update("UPDATE users SET deleted_at = NULL WHERE id = ?", ME);
+            CompletableFuture<Void> started = CompletableFuture.runAsync(withdrawnUserCleaner::deleteExpiredUsers);
+            await().until(() -> jdbc.queryForObject(
+                    "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock'", Integer.class) > 0);
+            return started;
+        });
+        cleaning.join();
+
+        assertThat(ids("users")).containsExactly(ME, OTHER);
+        assertThat(ids("notes")).containsExactly(10L);
+        verify(audioStorage, never()).delete(any());
     }
 
     private static void expectUnauthorized(ResultActions result) throws Exception {

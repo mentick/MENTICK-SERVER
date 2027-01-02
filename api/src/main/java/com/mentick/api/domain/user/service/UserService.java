@@ -1,6 +1,7 @@
 package com.mentick.api.domain.user.service;
 
 import com.mentick.api.domain.note.exception.NoteErrorCode;
+import com.mentick.api.domain.note.service.NoteService;
 import com.mentick.api.domain.user.dto.MyInfoResponse;
 import com.mentick.common.exception.CommonErrorCode;
 import com.mentick.common.exception.CustomException;
@@ -24,6 +25,7 @@ public class UserService {
     private final UserRepository userRepository;
     private final UsageService usageService;
     private final NoteRepository noteRepository;
+    private final NoteService noteService;
     private final FindByIndexNameSessionRepository<? extends Session> sessionRepository;
 
     public MyInfoResponse getMyInfo(Long userId) {
@@ -44,5 +46,17 @@ public class UserService {
         }
         user.withdraw(Instant.now());
         sessionRepository.findByPrincipalName(userId.toString()).keySet().forEach(sessionRepository::deleteById);
+    }
+
+    // 삭제 대상을 조회한 뒤 복구됐을 수 있으므로 회원을 잠그고 다시 확인한다.
+    // notes의 회원 외래 키에는 cascade가 없어 노트를 먼저 지운다. 동의와 사용량은 회원과 함께 지워진다.
+    @Transactional
+    public void deleteExpired(Long userId, Instant expiredBefore) {
+        userRepository.findByIdForUpdate(userId)
+                .filter(found -> found.getDeletedAt() != null && !found.getDeletedAt().isAfter(expiredBefore))
+                .ifPresent(user -> {
+                    noteRepository.findIdsByUserId(userId).forEach(noteId -> noteService.delete(userId, noteId));
+                    userRepository.delete(user);
+                });
     }
 }
