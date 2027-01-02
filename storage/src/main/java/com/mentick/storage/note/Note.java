@@ -71,6 +71,17 @@ public class Note extends BaseTimeEntity {
     @Column(length = 500)
     private String audioKey;
 
+    public static Note startRecording(User user, String title, Instant recordedAt) {
+        Note note = new Note();
+        note.user = user;
+        note.title = title;
+        note.recordingState = RecordingState.RECORDING;
+        note.transcriptStatus = TranscriptStatus.WAITING;
+        note.summaryStatus = SummaryStatus.WAITING;
+        note.recordedAt = recordedAt;
+        return note;
+    }
+
     public boolean isRecording() {
         return recordingState != RecordingState.STOPPED;
     }
