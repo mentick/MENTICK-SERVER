@@ -44,6 +44,10 @@ public class User extends BaseTimeEntity {
 
     private Instant deletedAt;
 
+    public void withdraw(Instant now) {
+        deletedAt = now;
+    }
+
     public static User createWithEmail(String email, String passwordHash, String name) {
         User user = new User();
         user.provider = AuthProviderType.EMAIL;
