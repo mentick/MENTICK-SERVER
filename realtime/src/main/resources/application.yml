@@ -32,9 +32,6 @@ mentick:
       enabled: true
       region: ${AWS_REGION:ap-northeast-2}
       bucket: ${S3_BUCKET:}
-    google:
-      enabled: false
-      client-id: ${GOOGLE_CLIENT_ID:}
 
 management:
   endpoints:

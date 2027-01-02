@@ -1,5 +1,7 @@
 package com.mentick.api.domain.user;
 
+import static com.mentick.api.support.TestRequests.csrf;
+import static com.mentick.api.support.TestRequests.loginAs;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
@@ -11,16 +13,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.mentick.api.domain.user.controller.UserConsentController;
-import com.mentick.api.domain.user.service.ConsentService;
-import com.mentick.api.global.config.SecurityConfig;
-import com.mentick.api.global.security.JwtConfig;
-import com.mentick.api.global.security.JwtProvider;
-import com.mentick.api.global.security.SecurityErrorHandler;
+import com.mentick.api.support.ImportSecurity;
 import com.mentick.storage.user.ConsentType;
 import com.mentick.storage.user.User;
 import com.mentick.storage.user.UserConsent;
 import com.mentick.storage.user.UserConsentRepository;
 import com.mentick.storage.user.UserRepository;
+import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -40,8 +39,8 @@ import org.springframework.web.bind.annotation.RestController;
 
 @WebMvcTest(UserConsentController.class)
 @ActiveProfiles("local")
-@Import({SecurityConfig.class, JwtConfig.class, JwtProvider.class, SecurityErrorHandler.class, ConsentService.class,
-        UserConsentControllerTest.OtherController.class})
+@ImportSecurity
+@Import(UserConsentControllerTest.OtherController.class)
 class UserConsentControllerTest {
 
     private static final String PATH = "/api/v1/users/me/consents";
@@ -49,7 +48,6 @@ class UserConsentControllerTest {
             {"consents": ["TERMS", "PRIVACY", "RECORDING_CONSENT"], "termsVersion": "2026-12"}""";
 
     @Autowired MockMvc mockMvc;
-    @Autowired JwtProvider jwtProvider;
     @MockitoBean UserRepository userRepository;
     @MockitoBean UserConsentRepository userConsentRepository;
 
@@ -104,24 +102,27 @@ class UserConsentControllerTest {
     }
 
     @Test
-    @DisplayName("토큰이 없거나 회원이 없으면 401")
+    @DisplayName("세션이 없거나 회원이 없으면 401")
     void unauthorized() throws Exception {
-        mockMvc.perform(post(PATH).contentType(MediaType.APPLICATION_JSON).content(BODY))
+        mockMvc.perform(post(PATH).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(BODY))
                 .andExpect(status().isUnauthorized());
         send(BODY).andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
     }
 
     @Test
-    @DisplayName("동의 전에는 다른 API가 403 CONSENT_REQUIRED, 동의하면 같은 토큰으로 쓸 수 있다")
+    @DisplayName("동의 전에는 다른 API가 403 CONSENT_REQUIRED, 동의하면 쓸 수 있다")
     void blockUntilConsent() throws Exception {
-        String token = "Bearer " + jwtProvider.createAccessToken(7L);
-        given(userConsentRepository.findAgreedTypes(7L, "2026-12")).willReturn(Set.of(ConsentType.TERMS));
-        mockMvc.perform(get("/api/v1/other").header("Authorization", token))
-                .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.code").value("CONSENT_REQUIRED"));
+        // 동의한 항목이 하나도 없으면 null 하나만 조회된다.
+        for (List<ConsentType> agreedTypes : List.of(
+                Collections.<ConsentType>singletonList(null), List.of(ConsentType.TERMS))) {
+            given(userRepository.findAgreedTypesOfActiveUser(7L, "2026-12")).willReturn(agreedTypes);
+            mockMvc.perform(get("/api/v1/other").with(loginAs(7L)))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.code").value("CONSENT_REQUIRED"));
+        }
 
-        given(userConsentRepository.findAgreedTypes(7L, "2026-12")).willReturn(Set.of(ConsentType.values()));
-        mockMvc.perform(get("/api/v1/other").header("Authorization", token)).andExpect(status().isOk());
+        given(userRepository.findAgreedTypesOfActiveUser(7L, "2026-12")).willReturn(List.of(ConsentType.values()));
+        mockMvc.perform(get("/api/v1/other").with(loginAs(7L))).andExpect(status().isOk());
     }
 
     private void givenUser() {
@@ -131,7 +132,7 @@ class UserConsentControllerTest {
 
     private ResultActions send(String body) throws Exception {
         return mockMvc.perform(post(PATH).contentType(MediaType.APPLICATION_JSON).content(body)
-                .header("Authorization", "Bearer " + jwtProvider.createAccessToken(7L)));
+                .with(csrf()).with(loginAs(7L)));
     }
 
     private List<UserConsent> savedConsents() {

@@ -34,6 +34,15 @@ public class ConsentService {
         return !agreedTypes(userId).containsAll(REQUIRED_TYPES);
     }
 
+    // API 요청마다 호출되므로 쿼리 한 번으로 확인한다.
+    public UserAccess checkAccess(Long userId) {
+        List<ConsentType> agreedTypes = userRepository.findAgreedTypesOfActiveUser(userId, CURRENT_TERMS_VERSION);
+        if (agreedTypes.isEmpty()) {
+            return UserAccess.INACTIVE;
+        }
+        return agreedTypes.containsAll(REQUIRED_TYPES) ? UserAccess.ALLOWED : UserAccess.CONSENT_REQUIRED;
+    }
+
     @Transactional
     public void save(Long userId, SaveConsentsRequest request) {
         if (request.consents() == null || !request.consents().containsAll(REQUIRED_TYPES)) {
@@ -58,5 +67,11 @@ public class ConsentService {
 
     private Set<ConsentType> agreedTypes(Long userId) {
         return userConsentRepository.findAgreedTypes(userId, CURRENT_TERMS_VERSION);
+    }
+
+    public enum UserAccess {
+        ALLOWED,
+        CONSENT_REQUIRED,
+        INACTIVE
     }
 }

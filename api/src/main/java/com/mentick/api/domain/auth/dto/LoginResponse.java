@@ -4,15 +4,10 @@ import com.mentick.storage.user.AuthProviderType;
 import com.mentick.storage.user.User;
 import io.swagger.v3.oas.annotations.media.Schema;
 
-public record LoginResponse(
-        @Schema(description = "액세스 토큰", example = "eyJhbGciOiJIUzI1NiJ9...")
-        String accessToken,
+public record LoginResponse(UserInfo user) {
 
-        UserInfo user
-) {
-
-    public static LoginResponse of(String accessToken, User user) {
-        return new LoginResponse(accessToken, UserInfo.from(user));
+    public static LoginResponse from(User user) {
+        return new LoginResponse(UserInfo.from(user));
     }
 
     public record UserInfo(

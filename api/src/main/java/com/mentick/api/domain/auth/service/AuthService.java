@@ -3,11 +3,9 @@ package com.mentick.api.domain.auth.service;
 import com.mentick.api.domain.auth.dto.ConsentRequest;
 import com.mentick.api.domain.auth.dto.EmailAlreadyExistsResponse;
 import com.mentick.api.domain.auth.dto.LoginRequest;
-import com.mentick.api.domain.auth.dto.LoginResponse;
 import com.mentick.api.domain.auth.dto.SignupRequest;
 import com.mentick.api.domain.auth.exception.AuthErrorCode;
 import com.mentick.api.domain.user.service.ConsentService;
-import com.mentick.api.global.security.JwtProvider;
 import com.mentick.common.exception.CommonErrorCode;
 import com.mentick.common.exception.CustomException;
 import com.mentick.storage.user.AuthProviderType;
@@ -40,10 +38,9 @@ public class AuthService {
     private final UserRepository userRepository;
     private final UserConsentRepository userConsentRepository;
     private final PasswordEncoder passwordEncoder;
-    private final JwtProvider jwtProvider;
 
     @Transactional
-    public LoginResponse signup(SignupRequest request) {
+    public User signup(SignupRequest request) {
         if (!request.password().equals(request.passwordConfirm())) {
             throw new CustomException(CommonErrorCode.INVALID_REQUEST, "비밀번호가 서로 일치하지 않습니다.");
         }
@@ -56,16 +53,15 @@ public class AuthService {
 
         User user = saveUser(email, request.password());
         saveConsents(user, consents);
-        return toResponse(user);
+        return user;
     }
 
-    public LoginResponse login(LoginRequest request) {
+    public User login(LoginRequest request) {
         // 이메일이 없는 경우와 비밀번호가 틀린 경우를 같은 에러로 응답한다.
-        User user = userRepository.findByEmail(normalize(request.email()))
+        return userRepository.findByEmail(normalize(request.email()))
                 .filter(found -> found.getProvider() == AuthProviderType.EMAIL && found.getDeletedAt() == null)
                 .filter(found -> passwordEncoder.matches(request.password(), found.getPasswordHash()))
                 .orElseThrow(() -> new CustomException(AuthErrorCode.INVALID_CREDENTIALS));
-        return toResponse(user);
     }
 
     private User saveUser(String email, String password) {
@@ -118,10 +114,6 @@ public class AuthService {
             throw new CustomException(CommonErrorCode.INVALID_REQUEST, "약관 버전이 현재 버전과 다릅니다.");
         }
         return consents;
-    }
-
-    private LoginResponse toResponse(User user) {
-        return LoginResponse.of(jwtProvider.createAccessToken(user.getId()), user);
     }
 
     // 대소문자만 다른 이메일로 계정이 두 개 생기지 않게 한다.
