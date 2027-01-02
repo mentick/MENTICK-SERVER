@@ -11,10 +11,4 @@ public record S3Properties(
         String endpoint,
         @DefaultValue("false") boolean pathStyleAccess
 ) {
-
-    // 로그에 설정값 전체가 남지 않게 버킷과 리전만 보여 준다.
-    @Override
-    public String toString() {
-        return "S3Properties[bucket=" + bucket + ", region=" + region + "]";
-    }
 }

@@ -5,9 +5,13 @@ import com.mentick.common.exception.CustomException;
 import com.mentick.common.port.AudioStorage;
 import java.time.Duration;
 import java.util.List;
+import java.util.function.Supplier;
+import java.util.regex.Pattern;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
+import org.springframework.util.StringUtils;
+import software.amazon.awssdk.core.exception.SdkException;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.Delete;
 import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
@@ -27,6 +31,8 @@ import software.amazon.awssdk.services.s3.presigner.model.PutObjectPresignReques
 @ConditionalOnProperty(prefix = "mentick.adapters.s3", name = "enabled", havingValue = "true")
 public class S3AudioStorage implements AudioStorage {
 
+    private static final Pattern NOTE_FOLDER = Pattern.compile("notes/[^/]+/");
+
     private final S3Client s3Client;
     private final S3Presigner s3Presigner;
     private final String bucket;
@@ -39,56 +45,49 @@ public class S3AudioStorage implements AudioStorage {
 
     @Override
     public String createUploadUrl(String objectKey, Duration ttl) {
-        PutObjectRequest request = PutObjectRequest.builder()
-                .bucket(bucket)
-                .key(objectKey)
-                .build();
-        return s3Presigner.presignPutObject(PutObjectPresignRequest.builder()
+        return call(() -> s3Presigner.presignPutObject(PutObjectPresignRequest.builder()
                         .signatureDuration(ttl)
-                        .putObjectRequest(request)
+                        .putObjectRequest(PutObjectRequest.builder().bucket(bucket).key(objectKey).build())
                         .build())
                 .url()
-                .toString();
+                .toString());
     }
 
     @Override
     public String createDownloadUrl(String objectKey, Duration ttl) {
-        GetObjectRequest request = GetObjectRequest.builder()
-                .bucket(bucket)
-                .key(objectKey)
-                .build();
-        return s3Presigner.presignGetObject(GetObjectPresignRequest.builder()
+        return call(() -> s3Presigner.presignGetObject(GetObjectPresignRequest.builder()
                         .signatureDuration(ttl)
-                        .getObjectRequest(request)
+                        .getObjectRequest(GetObjectRequest.builder().bucket(bucket).key(objectKey).build())
                         .build())
                 .url()
-                .toString();
+                .toString());
     }
 
     @Override
     public void delete(String objectKey) {
-        s3Client.deleteObject(DeleteObjectRequest.builder()
+        call(() -> s3Client.deleteObject(DeleteObjectRequest.builder()
                 .bucket(bucket)
                 .key(objectKey)
-                .build());
+                .build()));
     }
 
-    // 버킷 전체를 지우는 사고를 막으려고 prefix는 반드시 "notes/{noteId}/" 같이 슬래시로 끝나야 한다.
     @Override
     public void deleteAllUnderPrefix(String prefix) {
-        if (prefix == null || prefix.isBlank() || !prefix.endsWith("/")) {
-            throw new IllegalArgumentException("삭제 prefix는 '/'로 끝나야 합니다.");
+        // "notes/"처럼 넓은 경로가 들어오면 모든 사용자의 녹음이 지워지므로 노트 폴더 하나만 허용한다.
+        if (prefix == null || !NOTE_FOLDER.matcher(prefix).matches()) {
+            throw new IllegalArgumentException("삭제 prefix는 notes/{noteId}/ 형태여야 합니다.");
         }
 
         String continuationToken = null;
         do {
-            ListObjectsV2Response page = s3Client.listObjectsV2(ListObjectsV2Request.builder()
+            ListObjectsV2Request request = ListObjectsV2Request.builder()
                     .bucket(bucket)
                     .prefix(prefix)
                     .continuationToken(continuationToken)
-                    .build());
+                    .build();
+            ListObjectsV2Response page = call(() -> s3Client.listObjectsV2(request));
 
-            // S3 목록은 한 페이지에 최대 1000개이고, DeleteObjects도 한 번에 최대 1000개라 페이지 단위로 지우면 된다.
+            // 목록 한 페이지와 삭제 요청 한 번의 최대 개수가 1000개로 같다.
             List<ObjectIdentifier> identifiers = page.contents().stream()
                     .map(object -> ObjectIdentifier.builder().key(object.key()).build())
                     .toList();
@@ -101,16 +100,29 @@ public class S3AudioStorage implements AudioStorage {
     }
 
     private void deleteBatch(List<ObjectIdentifier> identifiers) {
-        DeleteObjectsResponse response = s3Client.deleteObjects(DeleteObjectsRequest.builder()
+        DeleteObjectsRequest request = DeleteObjectsRequest.builder()
                 .bucket(bucket)
                 .delete(Delete.builder().objects(identifiers).quiet(true).build())
-                .build());
+                .build();
+        DeleteObjectsResponse response = call(() -> s3Client.deleteObjects(request));
 
-        // quiet 모드라서 실패한 키만 errors에 담겨 온다. 키 목록은 로그에 남기지 않는다.
-        if (response.hasErrors() && !response.errors().isEmpty()) {
+        if (!response.errors().isEmpty()) {
             log.error("S3 파일 삭제 실패. 실패 건수={}, 첫 번째 에러 코드={}",
                     response.errors().size(), response.errors().get(0).code());
-            throw new CustomException(CommonErrorCode.INTERNAL_SERVER_ERROR, "S3 파일 삭제에 실패했습니다.");
+            throw new CustomException(CommonErrorCode.SERVICE_UNAVAILABLE);
+        }
+    }
+
+    private <T> T call(Supplier<T> s3Call) {
+        if (!StringUtils.hasText(bucket)) {
+            log.error("S3_BUCKET이 비어 있습니다.");
+            throw new CustomException(CommonErrorCode.SERVICE_UNAVAILABLE);
+        }
+        try {
+            return s3Call.get();
+        } catch (SdkException e) {
+            log.error("S3 요청 실패", e);
+            throw new CustomException(CommonErrorCode.SERVICE_UNAVAILABLE);
         }
     }
 }
