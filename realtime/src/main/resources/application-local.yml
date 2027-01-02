@@ -5,3 +5,13 @@ spring:
     password: ${DB_PASSWORD:mentick}
   jpa:
     show-sql: true
+
+mentick:
+  adapters:
+    s3:
+      # docker compose의 SeaweedFS에 접속한다.
+      endpoint: http://localhost:8333
+      path-style-access: true
+      bucket: mentick-local
+      access-key: mentick
+      secret-key: mentick-local-secret

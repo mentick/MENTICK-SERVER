@@ -14,6 +14,14 @@ server:
         secure: false
 
 mentick:
+  adapters:
+    s3:
+      # docker compose의 SeaweedFS에 접속한다.
+      endpoint: http://localhost:8333
+      path-style-access: true
+      bucket: mentick-local
+      access-key: mentick
+      secret-key: mentick-local-secret
   web:
     base-url: ${WEB_BASE_URL:http://localhost:5173}
   auth:
