@@ -39,6 +39,11 @@ public class GoogleLoginHandler implements AuthenticationSuccessHandler, Authent
         LoginResult result;
         try {
             result = oauthLoginService.login((OidcUser) google.getPrincipal());
+            if (result.restored()) {
+                // 탈퇴와 동시에 로그인해 남은 세션이 복구 뒤에 다시 쓰이지 않게 한다.
+                loginSessionManager.end(request, response);
+                loginSessionManager.endAll(result.userId());
+            }
             loginSessionManager.start(request, response, result.userId());
         } catch (CustomException e) {
             fail(response, e.getErrorCode());

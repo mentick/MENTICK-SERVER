@@ -12,11 +12,14 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 import org.springframework.context.annotation.Import;
+import org.springframework.session.FindByIndexNameSessionRepository;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 // @WebMvcTest는 이 빈들을 등록하지 않는다.
 @Target(ElementType.TYPE)
 @Retention(RetentionPolicy.RUNTIME)
 @Import({SecurityConfig.class, SecurityErrorHandler.class, LoginSessionManager.class, GoogleLoginConfigurer.class,
         GoogleLoginHandler.class, OAuthLoginService.class, ConsentService.class})
+@MockitoBean(types = FindByIndexNameSessionRepository.class)
 public @interface ImportSecurity {
 }

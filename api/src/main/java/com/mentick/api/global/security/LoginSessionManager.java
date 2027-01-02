@@ -14,6 +14,8 @@ import org.springframework.security.web.context.SecurityContextRepository;
 import org.springframework.security.web.csrf.CsrfAuthenticationStrategy;
 import org.springframework.security.web.csrf.CsrfTokenRepository;
 import org.springframework.security.web.csrf.XorCsrfTokenRequestAttributeHandler;
+import org.springframework.session.FindByIndexNameSessionRepository;
+import org.springframework.session.Session;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -23,8 +25,11 @@ public class LoginSessionManager {
     private final ChangeSessionIdAuthenticationStrategy sessionIdStrategy = new ChangeSessionIdAuthenticationStrategy();
     private final SecurityContextLogoutHandler logoutHandler = new SecurityContextLogoutHandler();
     private final CsrfAuthenticationStrategy csrfStrategy;
+    private final FindByIndexNameSessionRepository<? extends Session> sessionRepository;
 
-    public LoginSessionManager(CsrfTokenRepository csrfTokenRepository) {
+    public LoginSessionManager(CsrfTokenRepository csrfTokenRepository,
+                               FindByIndexNameSessionRepository<? extends Session> sessionRepository) {
+        this.sessionRepository = sessionRepository;
         this.csrfStrategy = csrfStrategy(csrfTokenRepository);
     }
 
@@ -45,6 +50,10 @@ public class LoginSessionManager {
         logoutHandler.logout(request, response, SecurityContextHolder.getContext().getAuthentication());
         // 로그아웃한 뒤 바로 다시 로그인할 수 있게 CSRF 토큰을 새로 발급한다.
         csrfStrategy.onAuthentication(null, request, response);
+    }
+
+    public void endAll(Long userId) {
+        sessionRepository.findByPrincipalName(userId.toString()).keySet().forEach(sessionRepository::deleteById);
     }
 
     private static CsrfAuthenticationStrategy csrfStrategy(CsrfTokenRepository csrfTokenRepository) {

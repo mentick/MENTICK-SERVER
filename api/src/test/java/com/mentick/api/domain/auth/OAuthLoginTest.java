@@ -63,7 +63,7 @@ class OAuthLoginTest {
     @Test
     @DisplayName("처음 로그인하면 구글 회원으로 가입하고 필수 동의가 필요하다")
     void newUser() {
-        assertThat(login()).isEqualTo(new LoginResult(7L, true));
+        assertThat(login()).isEqualTo(new LoginResult(7L, true, false));
 
         User saved = savedUser();
         assertThat(saved.getProvider()).isEqualTo(AuthProviderType.GOOGLE);
@@ -92,7 +92,7 @@ class OAuthLoginTest {
         givenExistingGoogleUser();
         given(userConsentRepository.findAgreedTypes(7L, "2026-12")).willReturn(Set.of(ConsentType.values()));
 
-        assertThat(login()).isEqualTo(new LoginResult(7L, false));
+        assertThat(login()).isEqualTo(new LoginResult(7L, false, false));
         verify(userRepository, never()).saveAndFlush(any());
     }
 
@@ -152,10 +152,12 @@ class OAuthLoginTest {
     }
 
     @Test
-    @DisplayName("탈퇴한 회원은 로그인할 수 없다")
-    void deletedUser() {
-        ReflectionTestUtils.setField(givenExistingGoogleUser(), "deletedAt", Instant.now());
+    @DisplayName("탈퇴한 회원은 복구되면 로그인하고, 보관 기간이 지났으면 거부한다")
+    void withdrawnUser() {
+        givenExistingGoogleUser().withdraw(Instant.now());
+        given(userRepository.restore(eq(7L), any(), any())).willReturn(1).willReturn(0);
 
+        assertThat(login()).isEqualTo(new LoginResult(7L, true, true));
         assertRejected(AuthErrorCode.WITHDRAWN_USER);
     }
 

@@ -258,7 +258,7 @@ class SessionLoginTest {
     }
 
     @Test
-    @DisplayName("이메일로 가입된 계정, 다른 구글 계정이 쓰는 이메일, 인증 안 된 이메일, 탈퇴한 회원은 이유를 구분한다")
+    @DisplayName("이메일로 가입된 계정, 다른 구글 계정이 쓰는 이메일, 인증 안 된 이메일, 탈퇴하고 30일이 지난 회원은 이유를 구분한다")
     void rejectedUsers() throws Exception {
         userRepository.save(User.createWithEmail("mentick@gmail.com", "hash", "mentick"));
         loginWithGoogle();
@@ -278,7 +278,7 @@ class SessionLoginTest {
 
         google.claims.put("email_verified", true);
         loginWithGoogle();
-        jdbc.update("UPDATE users SET deleted_at = now()");
+        jdbc.update("UPDATE users SET deleted_at = now() - interval '31 days'");
         cookies.clear();
         loginWithGoogle();
         assertLoginFailed("WITHDRAWN_USER");
@@ -371,6 +371,68 @@ class SessionLoginTest {
         get(ME);
         assertUnauthorized();
         assertThat(count("spring_session")).isZero();
+    }
+
+    @Test
+    @DisplayName("탈퇴하면 모든 기기에서 로그아웃되고, 30일 안에 다시 로그인하면 같은 회원으로 복구된다")
+    void withdrawAndRestore() throws Exception {
+        loginWithGoogle();
+        post(CONSENTS, CONSENTS_BODY);
+        String otherDevice = cookies.get("SESSION");
+        cookies.clear();
+        loginWithGoogle();
+        get(ME);
+        String userId = response.body();
+
+        withdraw();
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(setCookie("SESSION")).contains("Max-Age=0");
+        assertThat(count("spring_session")).isZero();
+        cookies.put("SESSION", otherDevice);
+        get(ME);
+        assertUnauthorized();
+
+        jdbc.update("UPDATE users SET deleted_at = now() - interval '29 days'");
+        cookies.clear();
+        loginWithGoogle();
+        assertThat(location()).isEqualTo(WEB + "/notes");
+        get(ME);
+        assertThat(response.body()).isEqualTo(userId);
+        assertThat(count("users")).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("복구하면 탈퇴할 때 지우지 못한 세션도 쓸 수 없고, 그 세션의 브라우저로 로그인해도 새 세션을 받는다")
+    void restoreEndsRemainingSessions() throws Exception {
+        loginWithGoogle();
+        post(CONSENTS, CONSENTS_BODY);
+        String otherDevice = cookies.get("SESSION");
+        cookies.clear();
+        loginWithGoogle();
+        String thisDevice = cookies.get("SESSION");
+        jdbc.update("UPDATE users SET deleted_at = now()");
+
+        loginWithGoogle();
+        get(ME);
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(count("spring_session")).isEqualTo(1);
+        for (String session : new String[]{otherDevice, thisDevice}) {
+            cookies.put("SESSION", session);
+            get(ME);
+            assertUnauthorized();
+        }
+    }
+
+    @Test
+    @DisplayName("약관에 동의하지 않은 회원도 탈퇴할 수 있지만, 내 정보는 조회할 수 없다")
+    void withdrawWithoutConsent() throws Exception {
+        loginWithGoogle();
+        get("/api/v1/users/me");
+        assertThat(response.statusCode()).isEqualTo(403);
+
+        withdraw();
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(userRepository.findByEmail("mentick@gmail.com").orElseThrow().getDeletedAt()).isNotNull();
     }
 
     @Test
@@ -512,6 +574,11 @@ class SessionLoginTest {
     private void assertUnauthorized() {
         assertThat(response.statusCode()).isEqualTo(401);
         assertThat(response.body()).contains("\"status\":401", "\"code\":\"UNAUTHORIZED\"");
+    }
+
+    private void withdraw() throws Exception {
+        send(HttpRequest.newBuilder(uri("/api/v1/users/me"))
+                .header("X-XSRF-TOKEN", cookies.get("XSRF-TOKEN")).DELETE());
     }
 
     private void get(String path) throws Exception {

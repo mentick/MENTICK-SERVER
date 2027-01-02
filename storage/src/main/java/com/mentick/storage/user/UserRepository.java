@@ -33,4 +33,15 @@ public interface UserRepository extends JpaRepository<User, Long> {
     @Modifying
     @Query("update User u set u.profileImageUrl = :profileImageUrl, u.updatedAt = :updatedAt where u.id = :id")
     void updateProfileImageUrl(Long id, String profileImageUrl, Instant updatedAt);
+
+    // 동시에 로그인해 이미 복구된 경우도 성공으로 본다.
+    @Transactional
+    @Modifying
+    @Query("""
+            update User u set u.deletedAt = null, u.updatedAt = :updatedAt
+            where u.id = :id and (u.deletedAt is null or u.deletedAt > :expiredBefore)""")
+    int restore(Long id, Instant expiredBefore, Instant updatedAt);
+
+    @Query("select u.id from User u where u.deletedAt <= :expiredBefore")
+    List<Long> findExpiredIds(Instant expiredBefore);
 }

@@ -26,6 +26,11 @@ public interface NoteRepository extends JpaRepository<Note, Long> {
 
     Optional<Note> findByIdAndUserId(Long id, Long userId);
 
+    boolean existsByUserIdAndRecordingStateNot(Long userId, RecordingState recordingState);
+
+    @Query("select n.id from Note n where n.user.id = :userId")
+    List<Long> findIdsByUserId(Long userId);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select n from Note n where n.id = :id and n.user.id = :userId")
     Optional<Note> findByIdAndUserIdForUpdate(Long id, Long userId);
