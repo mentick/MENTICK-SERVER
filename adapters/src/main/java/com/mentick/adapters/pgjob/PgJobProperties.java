@@ -5,10 +5,10 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
 
 @ConfigurationProperties("mentick.adapters.pgjob")
 public record PgJobProperties(
-        // 작업을 등록할 때 jobs.max_attempts에 저장하는 값(최초 실행 포함 최대 실행 횟수). 이미 등록된 작업은 바뀌지 않는다.
-        // 피그마 M05-2 메모("처음 1번 + 재시도 3번")를 따라 4로 두었다. 기획 확정 전까지 설정값으로 둔다.
-        // (자동 재시도인지, 사용자 '다시 시도' 버튼인지도 미결)
-        @DefaultValue("4") int maxAttempts,
+        // 한 번 등록(또는 재요청)할 때 서버가 실행하는 최대 횟수. 이미 등록된 작업은 바뀌지 않는다.
+        // 기획 확정(2027-01-02): 재시도는 서버 자동이 아니라 사용자가 '다시 시도'를 누를 때만 하고, 총 4번(최초 1 + 재시도 3)이다.
+        // 그래서 기본값은 1이다. 총 4번 제한은 notes의 재시도 횟수가 맡는다. (자동 재시도가 필요해지면 이 값을 올린다)
+        @DefaultValue("1") int maxAttempts,
         // 꺼낸 작업의 실행 마감(초). 이 시간이 지나도 RUNNING이면 멈춘 것으로 보고 되살린다.
         @DefaultValue("300") int leaseSeconds,
         // 실패 후 다음 실행까지 기다리는 시간(초)

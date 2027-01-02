@@ -6,6 +6,7 @@ import static org.mockito.Mockito.mock;
 import com.mentick.core.job.JobWorker;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 
 class JobWorkerSchedulerConditionTest {
@@ -23,12 +24,26 @@ class JobWorkerSchedulerConditionTest {
     }
 
     @Test
+    @DisplayName("워커는 다른 예약 작업과 분리된 전용 스레드에서 실행된다")
+    void runsOnDedicatedThread() {
+        runner.withBean(JobWorker.class, () -> mock(JobWorker.class))
+                .withPropertyValues("mentick.job.worker.enabled=true", "mentick.adapters.pgjob.enabled=true")
+                .run(context -> {
+                    ThreadPoolTaskScheduler scheduler = context.getBean(
+                            JobWorkerScheduler.SCHEDULER_NAME, ThreadPoolTaskScheduler.class);
+                    String threadName = scheduler.submit(() -> Thread.currentThread().getName()).get();
+                    assertThat(threadName).startsWith("job-worker-");
+                });
+    }
+
+    @Test
     @DisplayName("pgjob만 꺼져 있어도 앱이 뜨고, 스케줄러는 등록되지 않는다")
     void notRegisteredWhenPgJobDisabled() {
         runner.withPropertyValues("mentick.job.worker.enabled=true", "mentick.adapters.pgjob.enabled=false")
                 .run(context -> {
                     assertThat(context).hasNotFailed();
                     assertThat(context).doesNotHaveBean(JobWorkerScheduler.class);
+                    assertThat(context).doesNotHaveBean(JobWorkerScheduler.SCHEDULER_NAME);
                 });
     }
 

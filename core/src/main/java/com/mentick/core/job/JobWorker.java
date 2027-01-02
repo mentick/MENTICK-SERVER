@@ -38,9 +38,10 @@ public class JobWorker {
             return false;
         }
         Job job = polled.get();
+        // 작업 실패는 handle()이 던진 예외만 뜻한다. 완료 기록(complete)이 실패해도 작업을 실패로 바꾸지 않는다.
+        // (이미 끝난 작업을 실패로 기록하면 AI를 또 호출하게 된다)
         try {
             handlerFor(job.type()).handle(job.payloadJson());
-            jobQueue.complete(job);
         } catch (CustomException e) {
             if (e.getErrorCode().retryable()) {
                 retryOrGiveUp(job, e);
@@ -52,10 +53,23 @@ public class JobWorker {
                     notifyFailed(job);
                 }
             }
+            return true;
         } catch (Exception e) {
             retryOrGiveUp(job, e);
+            return true;
         }
+        completeOnly(job);
         return true;
+    }
+
+    // 완료 기록이 실패하면 작업은 RUNNING으로 남아 마감 뒤 다시 꺼내질 수 있다. 그래서 핸들러는 중복 실행돼도 안전해야 한다.
+    private void completeOnly(Job job) {
+        try {
+            jobQueue.complete(job);
+        } catch (Exception e) {
+            log.error("작업은 끝났지만 완료 기록에 실패했다. 마감 뒤 다시 실행될 수 있다: id={}, type={}, attempts={}",
+                    job.id(), job.type(), job.attempts(), e);
+        }
     }
 
     private void retryOrGiveUp(Job job, Exception e) {

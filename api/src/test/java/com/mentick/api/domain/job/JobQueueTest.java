@@ -34,7 +34,8 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 // 실제 PostgreSQL(컨테이너)에 V1~V7 마이그레이션을 적용해서 검증한다. (SKIP LOCKED, ON CONFLICT는 가짜 DB로 확인할 수 없다)
-@SpringBootTest(properties = "mentick.job.worker.enabled=false")
+// 재시도·소진 동작을 확인하려고 max-attempts를 4로 올려 둔다. (운영 기본값은 1: 서버 자동 재시도 없음)
+@SpringBootTest(properties = {"mentick.job.worker.enabled=false", "mentick.adapters.pgjob.max-attempts=4"})
 @ActiveProfiles("local")
 @Testcontainers
 class JobQueueTest {
@@ -240,6 +241,26 @@ class JobQueueTest {
     }
 
     @Test
+    @DisplayName("handle()은 성공했는데 complete()가 실패해도 작업을 실패로 처리하지 않는다")
+    void completeFailureDoesNotFailJob() {
+        JobQueue failingComplete = org.mockito.Mockito.mock(JobQueue.class);
+        Job job = new Job(java.util.UUID.randomUUID(), TYPE, "{}", 1);
+        org.mockito.Mockito.when(failingComplete.failExpired()).thenReturn(List.of());
+        org.mockito.Mockito.when(failingComplete.poll()).thenReturn(Optional.of(job));
+        org.mockito.Mockito.doThrow(new IllegalStateException("DB 끊김")).when(failingComplete).complete(job);
+        JobWorker isolated = new JobWorker(failingComplete, List.of(handler));
+
+        assertThat(isolated.runOnce()).isTrue();
+
+        org.mockito.Mockito.verify(failingComplete, org.mockito.Mockito.never()).fail(
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+        org.mockito.Mockito.verify(failingComplete, org.mockito.Mockito.never()).failPermanently(
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+        assertThat(handler.calls).hasValue(1);
+        assertThat(handler.failedPayloads).isEmpty();
+    }
+
+    @Test
     @DisplayName("시도를 모두 쓴 마지막 실패에서만 핸들러에 알린다")
     void onFailedOnlyAfterLastAttempt() {
         handler.failure = new IllegalStateException("일시 오류");
@@ -293,6 +314,28 @@ class JobQueueTest {
         Job second = queue.poll().orElseThrow();
         assertThat(second.id()).isEqualTo(result.jobId());
         assertThat(second.attempts()).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("마감이 지났어도 시도를 다 쓴 작업은 poll이 다시 꺼내지 않고 failExpired가 FAILED로 끝낸다")
+    void exhaustedExpiredJobIsNotReclaimed() {
+        EnqueueResult result = queue.enqueue(TYPE, "note-14", "{}");
+        jdbc.update("UPDATE jobs SET max_attempts = 1 WHERE id = ?", result.jobId());
+        queue.poll().orElseThrow();
+        jdbc.update("UPDATE jobs SET locked_until = now() - interval '1 second' WHERE id = ?", result.jobId());
+
+        assertThat(queue.poll()).as("max_attempts를 넘는 추가 실행이 없다").isEmpty();
+        assertThat(queue.failExpired()).hasSize(1);
+        assertThat(statusOf(result)).isEqualTo("FAILED");
+    }
+
+    @Test
+    @DisplayName("작업 조회용 부분 인덱스가 PENDING·RUNNING을 모두 담는다")
+    void activeJobsIndexExists() {
+        String definition = jdbc.queryForObject(
+                "SELECT indexdef FROM pg_indexes WHERE indexname = 'idx_jobs_active'", String.class);
+        assertThat(definition).contains("PENDING").contains("RUNNING");
+        assertThat(jdbc.queryForList("SELECT 1 FROM pg_indexes WHERE indexname = 'idx_jobs_pending'")).isEmpty();
     }
 
     @Test

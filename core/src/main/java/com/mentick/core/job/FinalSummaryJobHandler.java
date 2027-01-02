@@ -15,6 +15,7 @@ public class FinalSummaryJobHandler implements JobHandler {
 
     @Override
     public void handle(String payloadJson) {
-        log.info("[더미] 전체 요약 작업 실행: {}", payloadJson);
+        // payload에는 원문이나 요약이 들어올 수 있으므로 내용을 로그에 남기지 않는다.
+        log.info("[더미] 전체 요약 작업 실행");
     }
 }

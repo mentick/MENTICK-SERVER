@@ -59,7 +59,7 @@ public class PgJobQueue implements JobQueue {
             WHERE id = (
                 SELECT id FROM jobs
                 WHERE (status = 'PENDING' AND run_after <= now())
-                   OR (status = 'RUNNING' AND locked_until < now())
+                   OR (status = 'RUNNING' AND locked_until < now() AND attempts < max_attempts)
                 ORDER BY priority, run_after
                 LIMIT 1
                 FOR UPDATE SKIP LOCKED

@@ -2,6 +2,8 @@ package com.mentick.api.domain.job;
 
 import com.mentick.core.job.JobWorker;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.annotation.Bean;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -11,13 +13,28 @@ import org.springframework.stereotype.Component;
 @ConditionalOnProperty(name = {"mentick.job.worker.enabled", "mentick.adapters.pgjob.enabled"}, havingValue = "true")
 public class JobWorkerScheduler {
 
+    static final String SCHEDULER_NAME = "jobWorkerTaskScheduler";
+
     private final JobWorker jobWorker;
 
     public JobWorkerScheduler(JobWorker jobWorker) {
         this.jobWorker = jobWorker;
     }
 
-    @Scheduled(fixedDelayString = "${mentick.job.worker.poll-interval:1s}")
+    // 긴 AI 호출이 다른 @Scheduled 작업을 막지 않도록 워커만 쓰는 스레드를 따로 둔다.
+    // 스레드가 1개라서 이 앱 안에서는 작업을 한 번에 하나씩 실행한다.
+    @Bean(SCHEDULER_NAME)
+    ThreadPoolTaskScheduler jobWorkerTaskScheduler() {
+        ThreadPoolTaskScheduler scheduler = new ThreadPoolTaskScheduler();
+        scheduler.setPoolSize(1);
+        scheduler.setThreadNamePrefix("job-worker-");
+        // 종료할 때 실행 중인 작업이 끝나길 기다린다. 마감(300초)보다 짧게 기다리고, 넘기면 다음 서버가 되살린다.
+        scheduler.setWaitForTasksToCompleteOnShutdown(true);
+        scheduler.setAwaitTerminationSeconds(30);
+        return scheduler;
+    }
+
+    @Scheduled(scheduler = SCHEDULER_NAME, fixedDelayString = "${mentick.job.worker.poll-interval:1s}")
     public void run() {
         while (jobWorker.runOnce()) {
             // 큐가 빌 때까지 반복
